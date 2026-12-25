@@ -1,0 +1,23 @@
+[package]
+name = "poe2-forja"
+version = "0.1.0"
+description = "Generador de builds para Path of Exile 2"
+edition = "2021"
+
+[lib]
+name = "poe2_forja"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+mlua = { version = "0.12", features = ["luajit", "vendored"] }
+flate2 = "1"
+base64 = "0.22"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true

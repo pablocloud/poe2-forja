@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoE2 Forja</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="ask">
+  <form id="form">
+    <label for="prompt">¿Qué build quieres jugar?</label>
+    <div class="ask-row">
+      <textarea id="prompt" rows="2" spellcheck="false" placeholder="Una pathfinder con veneno que se juegue con una sola skill"></textarea>
+      <button id="go" type="submit" disabled>Montar build</button>
+    </div>
+    <div class="reqs" id="reqs" aria-label="Requisitos entendidos"></div>
+  </form>
+</header>
+<div class="progress" id="progress" hidden>
+  <div class="bar"><i id="bar"></i></div>
+  <p id="step" role="status"></p>
+</div>
+<p class="error" id="error" role="alert" hidden></p>
+<main id="result" hidden>
+  <section class="head">
+    <div><h1 id="name"></h1><p id="sub"></p></div>
+    <dl class="stats" id="stats"></dl>
+  </section>
+  <nav class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-tab="tree" aria-selected="true">Árbol de pasivas</button>
+    <button role="tab" data-tab="gear" aria-selected="false">Equipo</button>
+    <button role="tab" data-tab="skills" aria-selected="false">Skills</button>
+    <button role="tab" data-tab="export" aria-selected="false">Llevar al juego</button>
+  </nav>
+  <section class="panel tree-panel" data-panel="tree">
+    <div class="canvas-wrap"><canvas id="tree"></canvas>
+      <div class="tip" id="tip" hidden></div>
+      <div class="zoom"><button type="button" data-zoom="1.3" aria-label="Acercar">+</button><button type="button" data-zoom="0.77" aria-label="Alejar">−</button><button type="button" data-zoom="fit">Encajar</button></div>
+      <div class="level"><label for="lvl">Nivel <output id="lvlOut"></output></label><input id="lvl" type="range" min="2" max="100" step="1"><span id="pts"></span></div>
+    </div>
+    <aside id="passives"></aside>
+  </section>
+  <section class="panel" data-panel="gear" hidden><div class="gear" id="gear"></div></section>
+  <section class="panel" data-panel="skills" hidden><div id="skills"></div></section>
+  <section class="panel" data-panel="export" hidden><div id="export"></div></section>
+</main>
+<section class="empty" id="empty">
+  <h2>Prueba con</h2>
+  <ul id="examples"></ul>
+</section>
+<footer id="foot"></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

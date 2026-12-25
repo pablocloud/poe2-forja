@@ -1,0 +1,16 @@
+{
+  "name": "poe2-forja",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Genera builds completas de Path of Exile 2 a partir de lo que le pides",
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "node --test",
+    "engine:update": "node scripts/update-engine.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0"
+  }
+}
