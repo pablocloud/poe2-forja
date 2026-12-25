@@ -4,6 +4,7 @@ import { ascArt, emotionArt, gemArt, itemArt, loadArt, passiveStyle } from "./ar
 import { $, confirmBox, el, list, picture, plain } from "./dom.js";
 import { itemEditor } from "./edit.js";
 import { movedPath, nameOf, saveAs, saveOver, setupLibrary } from "./library.js";
+import { setupSelects } from "./select.js";
 import { startUpdates } from "./updates.js";
 
 const tauri = window.__TAURI__;
@@ -39,7 +40,7 @@ let slotOpen = null;        // hueco del equipo que se está viendo
 // ---------------------------------------------------------------- requisitos
 
 function options(list, value, empty) {
-  return [empty !== undefined ? el("option", { value: "" }, empty) : null, ...list.map(([v, t]) => el("option", { value: v, selected: String(v) === String(value ?? "") }, t))];
+  return [empty !== undefined ? el("option", { value: "" }, empty) : null, ...list.map(([v, t, art]) => el("option", { value: v, "data-art": art, selected: String(v) === String(value ?? "") }, t))];
 }
 
 function renderReqs() {
@@ -52,11 +53,11 @@ function renderReqs() {
     update();
   };
   const field = (label, key, list, empty, map) => el("label", {}, label, el("select", { onchange: change(key, map), class: request[key] && empty !== undefined ? "set" : "" }, options(list, request[key], empty)));
-  const asc = [...catalog.ascendancies].sort((a, b) => a.class.localeCompare(b.class)).map((a) => [a.name, `${a.name} (${a.class})`]);
+  const asc = [...catalog.ascendancies].sort((a, b) => a.class.localeCompare(b.class)).map((a) => [a.name, `${a.name} (${a.class})`, ascArt(a.name)]);
   $("reqs").replaceChildren(
     field("Ascendencia", "ascendancy", asc, request.class ? `La mejor de ${request.class}` : "Elige por mí"),
     field("Daño", "theme", Object.entries(LABELS.theme), "Elige por mí"),
-    field("Skill", "skill", catalog.skills.map((s) => [s.name, s.name]), "Elige por mí"),
+    field("Skill", "skill", catalog.skills.map((s) => [s.name, s.name, gemArt(s.name)?.src]), "Elige por mí"),
     field("Arma", "weapon", Object.entries(LABELS.weapon), "Elige por mí"),
     field("Enfoque", "focus", Object.entries(LABELS.focus)),
     field("Presupuesto", "budget", Object.entries(LABELS.budget), undefined, Number),
@@ -552,6 +553,7 @@ function tab(name) {
 // ---------------------------------------------------------------- arranque
 
 async function init() {
+  setupSelects();
   view = new TreeView($("tree"), $("tip"));
   $("examples").append(...EXAMPLES.map(([t, asc]) => el("li", {}, el("button", { type: "button", onclick: () => { $("prompt").value = t; touched = {}; update(); $("go").focus(); } }, el("img", { src: ascArt(asc), alt: "" }), el("span", {}, t)))));
   $("form").addEventListener("submit", (e) => { e.preventDefault(); generate(); });
@@ -591,7 +593,7 @@ async function init() {
   });
   $("foot").textContent = "Cargando los datos del juego";
   try {
-    loadArt().then((art) => view.setArt(art)).catch(() => {}); // sin imágenes la app sigue funcionando
+    loadArt().then((art) => { view.setArt(art); if (catalog) renderReqs(); }).catch(() => {}); // sin imágenes la app sigue funcionando
     catalog = JSON.parse(await invoke("catalog"));
     const g = JSON.parse(await invoke("tree"));
     view.setGeometry(g);

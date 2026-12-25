@@ -1,7 +1,7 @@
 {
   "name": "poe2-forja",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Genera builds completas de Path of Exile 2 a partir de lo que le pides",
   "type": "module",
   "scripts": {

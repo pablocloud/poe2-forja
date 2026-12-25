@@ -86,7 +86,7 @@ export async function itemEditor({ slot, label, load, apply, close }) {
 
   function rare() {
     const byType = options.bases.reduce((m, b) => m.set(b.type, [...(m.get(b.type) ?? []), b]), new Map());
-    const option = (b) => el("option", { value: b.id, selected: b.id === options.base }, `${b.name}${b.level ? `, nivel ${b.level}` : ""}`);
+    const option = (b) => el("option", { value: b.id, "data-art": itemArt(b.name)?.src, selected: b.id === options.base }, `${b.name}${b.level ? `, nivel ${b.level}` : ""}`);
     const base = options.bases.find((b) => b.id === options.base);
     const groups = new Set(mods.map((m) => m.family?.group));
     const custom = el("input", { type: "text", placeholder: "+50 to maximum Life", "aria-label": "Mod en inglés, como sale en el juego" });

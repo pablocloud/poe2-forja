@@ -2,6 +2,12 @@
 // `npm version` no deja publicar una versión sin su entrada: ponla la primera, pensando en quien usa la app.
 export const CHANGES = [
   {
+    version: "1.1.0",
+    news: [
+      ["Buscador en los desplegables", "En las listas con más de 3 opciones puedes escribir para encontrar lo que quieres: skill, ascendencia, arma, base de una pieza y demás."],
+    ],
+  },
+  {
     version: "1.0.0",
     news: [
       ["Edita el árbol", "Pulsa «Editar pasivas» y coge o quita las que quieras. Antes de pulsar ves cuántos puntos cuesta y cuánto cambian el daño y el aguante."],
