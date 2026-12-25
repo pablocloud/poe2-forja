@@ -40,9 +40,11 @@ Sin ventana, para probar el generador (la build sale como JSON):
 cargo run --release --manifest-path src-tauri/Cargo.toml -- --generate '{"ascendancy":"Pathfinder","theme":"poison","oneSkill":true}'
 ```
 
+Si en Mac falla al crear el `.dmg` (el paso que coloca los iconos en la ventana de Finder), usa `CI=true npm run build`, que se lo salta.
+
 ### Instaladores para los tres sistemas
 
-`.github/workflows/release.yml` los crea en GitHub Actions. Sube una etiqueta (`git tag v0.1.0 && git push --tags`) o lánzalo a mano desde la pestaña *Actions*. Los instaladores no van firmados, así que macOS y Windows avisarán la primera vez que los abras.
+`.github/workflows/release.yml` los crea en GitHub Actions. Sube una etiqueta (`git tag v0.1.0 && git push --tags`) o lánzalo a mano desde la pestaña *Actions*. La app de Mac lleva solo una firma local (ad hoc) y la de Windows ninguna, así que macOS y Windows avisarán la primera vez que los abras.
 
 ### Cuando salga un parche
 
