@@ -31,6 +31,10 @@ export class TreeView {
     this.all = new Set();
     this.info = new Map();
     this.jewels = new Map();
+    this.marks = new Set(); // resultados de la búsqueda
+    this.editing = false;
+    this.preview = null; // { id, ids, drop, lines }: lo que cambiaría al pulsar el nodo
+    this.onPick = this.onHover = () => {};
     this.bind();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
   }
@@ -76,15 +80,22 @@ export class TreeView {
   setBuild(tree, ascendancy, jewels) {
     this.info = new Map(tree.alloc.map((n) => [n.id, n]));
     this.all = new Set(tree.alloc.filter((n) => !n.quest).map((n) => n.id));
+    this.preview = this.hovered = null;
+    const other = this.ascendancy !== ascendancy;
     this.ascendancy = ascendancy;
     this.visible = [...this.nodes.values()].filter((n) => (!n.asc || n.asc === ascendancy) && !n.quest && n.type !== "ClassStart" && n.type !== "Mastery");
     this.shownEdges = this.edges.filter(({ a, b }) => (!a.asc || a.asc === ascendancy) && !a.quest && !b.quest);
-    this.fitted = false;
-    this.pulse = null;
-    this.portrait = null;
-    load(ascArt(ascendancy)).then((i) => { if (this.ascendancy === ascendancy) { this.portrait = i; this.draw(); } });
-    this.jewels = new Map();
-    for (const [id, j] of jewels) load(j.src).then((image) => { if (image) { this.jewels.set(id, { ...j, image }); this.draw(); } });
+    if (other) {
+      this.portrait = null;
+      load(ascArt(ascendancy)).then((i) => { if (this.ascendancy === ascendancy) { this.portrait = i; this.draw(); } });
+    }
+    const before = this.jewels, now = new Map();
+    this.jewels = now;
+    for (const [id, j] of jewels) {
+      const same = before.get(id);
+      if (same?.src === j.src) now.set(id, { ...j, image: same.image });
+      else load(j.src).then((image) => { if (image) { now.set(id, { ...j, image }); this.draw(); } });
+    }
   }
 
   show(on) {
@@ -174,11 +185,31 @@ export class TreeView {
       if (view.k >= 0.09) this.icon(n, mine, 1);
       else if (mine && n.type !== "Normal" && n.type !== "AscendClassStart") this.icon(n, mine, Math.min(3, 0.17 / view.k));
     }
+    this.changes(lines, px);
+    for (const id of this.marks) {
+      const n = this.nodes.get(id);
+      if (inside(n)) this.circle(n, "#8fd4ff", px);
+    }
     if (this.pulse) {
       const n = this.nodes.get(this.pulse);
       ctx.beginPath(); ctx.arc(n.x, n.y, sizeOf(n)[0] * 0.62, 0, 7);
       ctx.strokeStyle = "#fff3d6"; ctx.lineWidth = Math.max(5, 2 * px); ctx.stroke();
     }
+  }
+
+  circle(n, color, px) {
+    const { ctx } = this;
+    ctx.beginPath(); ctx.arc(n.x, n.y, Math.max(sizeOf(n)[0] * 0.6, 6 * px), 0, 7);
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(8, 2 * px); ctx.stroke();
+  }
+
+  /** Nodos que se cogerían (verde) o se quitarían (rojo) al pulsar. */
+  changes(lines, px) {
+    if (!this.preview?.ids.length) return;
+    const ids = new Set(this.preview.ids), color = this.preview.drop ? "#f0806c" : "#8fd38a";
+    const near = (n) => ids.has(n.id) || this.all.has(n.id);
+    lines((a, b) => (ids.has(a.id) || ids.has(b.id)) && near(a) && near(b), color, 16);
+    for (const id of ids) if (this.nodes.has(id)) this.circle(this.nodes.get(id), color, px);
   }
 
   dots(nodes, px) {
@@ -225,6 +256,14 @@ export class TreeView {
     if (jewel && taken) ctx.drawImage(jewel.image, n.x - inner / 2, n.y - inner / 2, inner, inner);
   }
 
+  /** Enseña lo que cambiaría en el nodo que hay bajo el ratón. */
+  showPreview(preview) {
+    if (preview.id !== this.hovered) return;
+    this.preview = preview;
+    this.hover(...this.point);
+    this.draw();
+  }
+
   zoom(f, cx, cy) {
     const v = this.view, k = Math.min(1.4, Math.max(0.015, v.k * f));
     v.x = cx - ((cx - v.x) * k) / v.k;
@@ -240,25 +279,43 @@ export class TreeView {
 
   bind() {
     const c = this.canvas;
-    let drag = null;
+    let drag = null, from = null;
     c.addEventListener("wheel", (e) => { e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0016), e.offsetX, e.offsetY); }, { passive: false });
-    c.addEventListener("pointerdown", (e) => { drag = { x: e.clientX - this.view.x, y: e.clientY - this.view.y }; c.setPointerCapture(e.pointerId); });
-    c.addEventListener("pointerup", () => { drag = null; });
-    c.addEventListener("pointerleave", () => { this.tip.hidden = true; });
+    c.addEventListener("pointerdown", (e) => { drag = { x: e.clientX - this.view.x, y: e.clientY - this.view.y }; from = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); });
+    c.addEventListener("pointerup", (e) => {
+      const click = drag && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 5;
+      drag = null;
+      if (click && this.editing) this.onPick(this.at(e.offsetX, e.offsetY), e.offsetX, e.offsetY);
+    });
+    c.addEventListener("pointercancel", () => { drag = null; });
+    c.addEventListener("pointerleave", () => { this.tip.hidden = true; this.hovered = null; if (this.preview) { this.preview = null; this.draw(); } });
     c.addEventListener("pointermove", (e) => {
+      if (drag && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 5) return;
       if (drag) { this.view.x = e.clientX - drag.x; this.view.y = e.clientY - drag.y; this.tip.hidden = true; return this.draw(); }
       this.hover(e.offsetX, e.offsetY);
     });
   }
 
-  hover(px, py) {
-    if (!this.visible) return;
+  /** Nodo que hay en ese punto del lienzo. */
+  at(px, py) {
+    if (!this.visible) return null;
     const x = (px - this.view.x) / this.view.k, y = (py - this.view.y) / this.view.k;
     let best = null, bd = Math.max(50, 9 / this.view.k) ** 2;
     for (const n of this.visible) {
       const d = (n.x - x) ** 2 + (n.y - y) ** 2;
       if (d < bd) { bd = d; best = n; }
     }
+    return best;
+  }
+
+  hover(px, py) {
+    const best = this.at(px, py);
+    if (best?.id !== this.hovered) {
+      this.hovered = best?.id;
+      if (this.preview) { this.preview = null; this.draw(); }
+      if (this.editing && best) this.onHover(best);
+    }
+    this.point = [px, py];
     this.tip.hidden = !best;
     if (!best) return;
     const own = this.info.get(best.id), jewel = this.jewels.get(best.id);
@@ -268,7 +325,8 @@ export class TreeView {
       add("b", "", own?.name || best.name),
       add("small", "", [best.asc ? "Ascendencia" : KIND[best.type], !own && "fuera de la build"].filter(Boolean).join(", ")),
       ...(jewel ? [add("div", "", `Joya: ${jewel.name}`)] : []),
-      ...(own?.stats ?? best.stats).map((s) => add("div", "", s)));
+      ...(own?.stats ?? best.stats).map((s) => add("div", "", s)),
+      ...(this.preview?.id === best.id ? this.preview.lines.map((l) => add("div", "effect", l)) : []));
     const box = this.canvas.getBoundingClientRect();
     this.tip.style.left = Math.min(px + 16, box.width - this.tip.offsetWidth - 8) + "px";
     this.tip.style.top = Math.min(py + 16, box.height - this.tip.offsetHeight - 8) + "px";

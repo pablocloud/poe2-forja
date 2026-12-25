@@ -1,8 +1,10 @@
 mod engine;
+mod library;
 
 use base64::Engine as _;
 use engine::{Engine, Job};
 use flate2::{write::ZlibEncoder, Compression};
+use library::{Library, Listing};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -33,6 +35,58 @@ async fn generate(engine: State<'_, SharedEngine>, request: String) -> Result<St
     ask(engine, Job::Generate(request)).await
 }
 
+/// Loads a finished build in the engine so it can be edited.
+#[tauri::command]
+async fn open_build(engine: State<'_, SharedEngine>, build: String) -> Result<String, String> {
+    ask(engine, Job::Open(build)).await
+}
+
+/// Applies one change to the open build and returns the whole build again.
+#[tauri::command]
+async fn edit_build(engine: State<'_, SharedEngine>, op: String) -> Result<String, String> {
+    ask(engine, Job::Edit(op)).await
+}
+
+#[tauri::command]
+async fn slot_options(engine: State<'_, SharedEngine>, query: String) -> Result<String, String> {
+    ask(engine, Job::Options(query)).await
+}
+
+#[tauri::command]
+async fn peek_node(engine: State<'_, SharedEngine>, query: String) -> Result<String, String> {
+    ask(engine, Job::Peek(query)).await
+}
+
+#[tauri::command(async)]
+fn library_list(library: State<'_, Library>) -> Result<Listing, String> {
+    library.list()
+}
+
+#[tauri::command(async)]
+fn library_read(library: State<'_, Library>, path: String) -> Result<String, String> {
+    library.read(&path)
+}
+
+#[tauri::command(async)]
+fn library_save(library: State<'_, Library>, folder: String, name: String, content: String, replace: bool) -> Result<String, String> {
+    library.save(&folder, &name, &content, replace)
+}
+
+#[tauri::command(async)]
+fn library_folder(library: State<'_, Library>, parent: String, name: String) -> Result<String, String> {
+    library.create_folder(&parent, &name)
+}
+
+#[tauri::command(async)]
+fn library_move(library: State<'_, Library>, from: String, folder: String, name: String) -> Result<String, String> {
+    library.relocate(&from, &folder, &name)
+}
+
+#[tauri::command(async)]
+fn library_delete(library: State<'_, Library>, path: String) -> Result<(), String> {
+    library.delete(&path)
+}
+
 /// Code that Path of Building accepts in "Import from code".
 #[tauri::command]
 fn pob_code(xml: String) -> Result<String, String> {
@@ -54,19 +108,13 @@ fn planner_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     Some(dir)
 }
 
-fn safe_name(name: &str) -> String {
-    name.chars()
-        .map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { '-' } else { c })
-        .collect()
-}
-
 /// Asks where to save and writes the file. Returns the path, or None if cancelled.
 #[tauri::command]
 async fn save_file(app: tauri::AppHandle, name: String, extension: String, content: String) -> Result<Option<String>, String> {
     let mut dialog = app
         .dialog()
         .file()
-        .set_file_name(format!("{}.{extension}", safe_name(&name)))
+        .set_file_name(format!("{}.{extension}", library::clean_name(&name)))
         .add_filter(&extension, &[extension.as_str()]);
     if extension == "build" {
         if let Some(dir) = planner_dir(&app) {
@@ -119,9 +167,13 @@ pub fn run() {
                 }),
             );
             app.manage(Arc::new(engine));
+            app.manage(Library::new(app.path().app_data_dir()?.join("builds")));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![catalog, tree, generate, pob_code, save_file])
+        .invoke_handler(tauri::generate_handler![
+            catalog, tree, generate, open_build, edit_build, slot_options, peek_node, pob_code, save_file,
+            library_list, library_read, library_save, library_folder, library_move, library_delete
+        ])
         .run(tauri::generate_context!())
         .expect("error al iniciar la aplicación");
 }

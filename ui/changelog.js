@@ -2,6 +2,15 @@
 // `npm version` no deja publicar una versión sin su entrada: ponla la primera, pensando en quien usa la app.
 export const CHANGES = [
   {
+    version: "0.3.0",
+    news: [
+      ["Edita el árbol", "Pulsa «Editar pasivas» y coge o quita las que quieras. Antes de pulsar ves cuántos puntos cuesta y cuánto cambian el daño y el aguante."],
+      ["Edita el equipo", "Cambia la base, los mods y su valor, las runas, la unción o pon un único. También puedes dejar que la app elija los mods de una pieza."],
+      ["Guarda tus builds en carpetas", "Están en «Mis builds». Puedes crear carpetas dentro de otras, renombrarlas y moverlo todo."],
+      ["Deshacer y rehacer", "Cada cambio se puede deshacer, y lo que no guardes sigue ahí al volver a abrir la app."],
+    ],
+  },
+  {
     version: "0.2.0",
     news: [
       ["Árbol con los iconos del juego", "Cada pasiva lleva su icono y su marco, y tu ascendencia sale en el centro."],

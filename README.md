@@ -14,6 +14,10 @@ No usa plantillas ni servicios externos. Dentro de la app va el motor de cálcul
 2. Prueba todas las skills que cumplen los requisitos. Con «una sola skill» descarta las que necesitan preparación (combos, cargas, objetos colocados con límite…).
 3. Elige supports, ascendencia, pasivas y mods de equipo, en ese orden y repasándolos, según cuánto suben el daño y el aguante. También exige resistencias, atributos, Espíritu y maná suficientes.
 
+Después puedes **editar** las pasivas y cada pieza del equipo. Cada cambio se recalcula con el mismo motor y se puede deshacer.
+
+Las builds se **guardan** en «Mis builds», en carpetas y subcarpetas. Son archivos `.json` normales en la carpeta de datos de la app, dentro de `builds`: en Mac, `~/Library/Application Support/com.poe2forja.app`; en Windows, `%APPDATA%\com.poe2forja.app`; en Linux, `~/.local/share/com.poe2forja.app`.
+
 El resultado se puede llevar al planificador del juego (archivo `.build`) o a Path of Building (código).
 
 ### Límites
@@ -31,7 +35,8 @@ Necesitas [Node](https://nodejs.org) 22 o superior, [Rust](https://rustup.rs) y 
 npm install
 npm run dev      # abre la app
 npm run build    # instalador para el sistema en el que estás
-npm test         # pruebas
+npm test         # pruebas de la interfaz
+cargo test --manifest-path src-tauri/Cargo.toml   # pruebas de la biblioteca de builds
 ```
 
 Sin ventana, para probar el generador (la build sale como JSON):
@@ -71,10 +76,10 @@ Descarga la última versión de Path of Building y actualiza `engine/pob`. Los i
 ## Estructura
 
 ```
-engine/gen.lua     generador: skill, supports, árbol, ascendencia y equipo
+engine/gen.lua     generador (skill, supports, árbol, ascendencia y equipo) y edición de una build hecha
 engine/host.lua    arranca el motor sin ventana
 engine/pob/        copia recortada de Path of Building (no editar a mano)
-src-tauri/         app nativa en Rust; ejecuta el motor en LuaJIT
+src-tauri/         app nativa en Rust; ejecuta el motor en LuaJIT y guarda las builds
 ui/                interfaz, sin dependencias
 ui/art/            iconos del juego (los crea npm run art:update)
 scripts/           motor, iconos y publicación de versiones

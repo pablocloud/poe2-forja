@@ -167,7 +167,8 @@ end
 
 local function makeItem(base, mods, extra)
 	local lines = { "Rarity: RARE", "Objetivo", base.name }
-	if base.weapon or base.armour then t_insert(lines, "Quality: 20") end
+	if base.type == "Flask" or base.type == "Charm" then lines = { "Rarity: MAGIC", base.name } end
+	if base.weapon or base.armour or base.type == "Flask" then t_insert(lines, "Quality: 20") end
 	extra = extra or {}
 	if extra.runes and #extra.runes > 0 then
 		local s = {}
@@ -1084,7 +1085,6 @@ end
 local JEWELS = { "Emerald", "Ruby", "Sapphire" }
 
 local function placeJewels(maxCount, from, to)
-	M.jewels = {}
 	for k = 1, maxCount do
 		progress(from + (to - from) * (k - 1) / maxCount, "jewels", "")
 		local best
@@ -1107,7 +1107,6 @@ local function placeJewels(maxCount, from, to)
 		if bi then
 			equip(slot, bi)
 			M.picks[slot] = { base = bb, mods = bm }
-			t_insert(M.jewels, slot)
 		end
 	end
 end
@@ -1145,29 +1144,24 @@ local function bestByLevel(kind, filter)
 	return best
 end
 
+local FLASK_SLOTS = { "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3" }
+
 local function flasks()
-	local out = {}
+	local function put(slot, b)
+		if not b then return end
+		local item = makeItem(b, {})
+		if not item then return end
+		pcall(equip, slot, item)
+		M.picks[slot] = { base = b, mods = {} }
+		return true
+	end
 	for _, d in ipairs { { "Flask 1", "Life" }, { "Flask 2", "Mana" } } do
-		local b = bestByLevel("Flask", function(b) return b.name:find(d[2] .. " Flask") ~= nil end)
-		if b then
-			local item = new("Item"):Item("Rarity: MAGIC\n" .. b.name .. "\nQuality: 20\nImplicits: 0")
-			pcall(equip, d[1], item)
-			t_insert(out, { slot = d[1], name = b.name })
-		end
+		put(d[1], bestByLevel("Flask", function(b) return b.name:find(d[2] .. " Flask") ~= nil end))
 	end
 	local n = 1
 	for _, want in ipairs { "Thawing", "Stone", "Staunching", "Silver" } do
-		if n <= 2 then
-			local b = bestByLevel("Charm", function(b) return b.name:find(want) ~= nil end)
-			if b then
-				local item = new("Item"):Item("Rarity: MAGIC\n" .. b.name .. "\nImplicits: 1\n" .. rollLine((b.implicit or ""):match("[^\n]+") or "", 0.5))
-				pcall(equip, "Charm " .. n, item)
-				t_insert(out, { slot = "Charm " .. n, name = b.name, effect = b.implicit or (b.charm and b.charm.buff and b.charm.buff[1]) })
-				n = n + 1
-			end
-		end
+		if n <= 2 and put("Charm " .. n, bestByLevel("Charm", function(b) return b.name:find(want) ~= nil end)) then n = n + 1 end
 	end
-	return out
 end
 
 ---------------------------------------------------------------- class choice
@@ -1229,7 +1223,7 @@ end
 local function itemInfo(slot)
 	local it, pick = equipped(slot), M.picks[slot]
 	if not it then return end
-	local out = { slot = slot, base = it.baseName, type = it.base.type, level = it.base.req and it.base.req.level, implicit = {}, mods = {}, runes = {} }
+	local out = { slot = slot, base = it.baseName, type = it.base.type, level = it.base.req and it.base.req.level, implicit = {}, mods = {}, runes = {}, edited = pick and pick.edited }
 	if pick and pick.unique then
 		out.unique = it.title or it.name
 		for _, l in ipairs(it.implicitModLines) do if it:GetModLineVariantCount(l) > 0 then t_insert(out.implicit, plain(itemLib.formatModLine(l))) end end
@@ -1237,7 +1231,7 @@ local function itemInfo(slot)
 	else
 		for l in (it.base.implicit or ""):gmatch("[^\n]+") do t_insert(out.implicit, l) end
 		for i, m in ipairs(pick and pick.mods or {}) do
-			t_insert(out.mods, { text = table.concat(m.lines, " / "), range = table.concat(m.ranges, " / "), type = m.type, priority = i })
+			t_insert(out.mods, { text = table.concat(m.lines, " / "), range = m.ranges and table.concat(m.ranges, " / "), type = m.type, priority = not pick.edited and i or nil })
 		end
 	end
 	for _, r in ipairs(pick and pick.runes or {}) do
@@ -1253,7 +1247,39 @@ local STATS = { "CombinedDPS", "TotalDPS", "PoisonDPS", "TotalPoisonDPS", "Bleed
 	"Armour", "Evasion", "EvadeChance", "DeflectChance", "BlockChance", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt", "ManaCost", "ManaPerSecondCost", "ManaRegenRecovery",
 	"EffectiveMovementSpeedMod", "PoisonChance", "PoisonStacksMax", "PoisonDuration", "PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken" }
 
-local function result(alts, asc, flaskList)
+-- What the interface has to send back to go on editing this build another day.
+local function session()
+	local picks = {}
+	for slot, p in pairs(M.picks) do
+		if equipped(slot) then
+			local runes = {}
+			for _, r in ipairs(p.runes or {}) do t_insert(runes, { name = r.name, lines = { unpack(r.lines) } }) end
+			picks[slot] = { base = p.base and p.base.id, unique = p.unique, mods = p.mods, runes = runes, anoint = p.anoint, edited = p.edited }
+		end
+	end
+	return { picks = picks }
+end
+
+-- Rewards that let you choose: the interface shows them as a list
+local function nodeOptions(n)
+	if not n.isMultipleChoiceVariant or not n.options then return end
+	local out = {}
+	for _, o in ipairs(n.options) do
+		t_insert(out, { id = o.effectId, name = o.dn or o.name, stats = o.sd or o.stats, on = o.effectId == n.variantEffectId or nil })
+	end
+	return out
+end
+
+local function jewelSockets()
+	local out = {}
+	for id, n in pairs(spec.allocNodes) do
+		if n.type == "Socket" and build.itemsTab.sockets[id] then t_insert(out, id) end
+	end
+	table.sort(out)
+	return out
+end
+
+local function result()
 	local o = refreshAll()
 	local stats = {}
 	for _, k in ipairs(STATS) do if type(o[k]) == "number" and o[k] == o[k] and math.abs(o[k]) < 1e300 then stats[k] = o[k] end end
@@ -1272,7 +1298,7 @@ local function result(alts, asc, flaskList)
 		o = refresh()
 	end
 	stats.MinionDPS = o.Minion and o.Minion.CombinedDPS or nil
-	local r = { parts = parts, themeDps = themeDps(o), request = S, class = S.class, ascendancy = asc.name, level = S.level, stats = stats, skills = {}, gear = {}, alternatives = {}, uniques = {}, flasks = flaskList }
+	local r = { parts = parts, themeDps = themeDps(o), request = S, class = S.class, ascendancy = M.ascendancy, level = S.level, stats = stats, skills = {}, gear = {}, alternatives = M.alternatives, flasks = {}, session = session() }
 	for _, g in ipairs(build.skillsTab.socketGroupList) do if g.label ~= "" and not g.source and gemInfo(g.gemList[1]).name ~= "" then
 		local e = { label = g.label, gems = {} }
 		for _, gi in ipairs(g.gemList) do t_insert(e.gems, gemInfo(gi)) end
@@ -1282,30 +1308,39 @@ local function result(alts, asc, flaskList)
 		local i = itemInfo(slot)
 		if i then
 			t_insert(r.gear, i)
-			local u = uniqueTrials(slot)
-			local list = {}
-			for k = 1, 3 do
-				if u[k] and u[k].gain > -0.15 and u[k].item.name ~= equipped(slot).name then t_insert(list, { name = plain(u[k].item.title or u[k].item.name), base = u[k].item.baseName, gain = u[k].gain }) end
+			if not i.edited and not M.uniqueAlts[slot] then
+				local u = uniqueTrials(slot)
+				local list = {}
+				for k = 1, 3 do
+					if u[k] and u[k].gain > -0.15 and u[k].item.name ~= equipped(slot).name then t_insert(list, { name = plain(u[k].item.title or u[k].item.name), base = u[k].item.baseName, gain = u[k].gain }) end
+				end
+				M.uniqueAlts[slot] = list
 			end
-			i.uniqueAlternatives = list
+			i.uniqueAlternatives = not i.edited and M.uniqueAlts[slot] or nil
 		end
 	end
-	for _, slot in ipairs(M.jewels or {}) do local i = itemInfo(slot) if i then i.node = tonumber(slot:match("%d+")) t_insert(r.gear, i) end end
-	for i = 2, m_min(4, #alts) do t_insert(r.alternatives, { name = alts[i].gem.name, weapon = alts[i].weapon, ratio = alts[i].dps / m_max(1, alts[1].dps), setup = alts[i].comfort < -0.2 or nil }) end
+	for _, id in ipairs(jewelSockets()) do
+		local i = itemInfo("Jewel " .. id) or { slot = "Jewel " .. id, empty = true }
+		i.node = id
+		t_insert(r.gear, i)
+	end
+	for _, slot in ipairs(FLASK_SLOTS) do r.flasks[#r.flasks + 1] = itemInfo(slot) end
 	-- passives
 	local alloc = {}
 	for id, n in pairs(spec.allocNodes) do
 		if n.type ~= "ClassStart" and n.type ~= "AscendClassStart" then
-			t_insert(alloc, { id = id, name = n.dn, type = n.type, asc = n.ascendancyName, stats = n.sd, quest = n.isQuestReward or nil, attr = n.isAttribute or nil, icon = n.icon })
+			t_insert(alloc, { id = id, name = n.dn, type = n.type, asc = n.ascendancyName, stats = n.sd, quest = n.isQuestReward or nil, attr = n.isAttribute or nil, icon = n.icon,
+				granted = n.isFreeAllocate and not n.isQuestReward or nil, options = nodeOptions(n) })
 		end
 	end
 	table.sort(alloc, function(a, b) return a.id < b.id end)
 	local seen, order = {}, {}
 	for _, id in ipairs(M.order) do if spec.allocNodes[id] and not seen[id] then seen[id] = true t_insert(order, id) end end
-	r.tree = { alloc = alloc, order = order, used = pointsUsed(), max = maxPoints(), version = spec.treeVersion }
+	local used, ascUsed = pointsUsed()
+	r.tree = { alloc = alloc, order = order, used = used, max = maxPoints(), ascUsed = ascUsed, ascMax = ascMax(), version = spec.treeVersion }
 	-- exports
 	local export = require("Modules.BuildExportPoE2")
-	build.buildName = S.name or (asc.name .. " - " .. build.skillsTab.socketGroupList[1].gemList[1].nameSpec)
+	build.buildName = S.name or (M.ascendancy .. " - " .. build.skillsTab.socketGroupList[1].gemList[1].nameSpec)
 	r.name = build.buildName
 	r.planner = export.Export(build, { name = build.buildName, author = "PoE2 Forja", description = S.text or "" }, {
 		specIndex = build.treeTab.activeSpec, skillSetId = build.skillsTab.activeSkillSetId, itemSetId = build.itemsTab.activeItemSetId })
@@ -1321,14 +1356,14 @@ function M.generate(request)
 	S.budget = m_max(1, m_min(3, S.budget or 2))
 	B = BUDGET[S.budget]
 	S.focus = S.focus or "balanced"
-	M.picks, M.order, M.jewels = {}, {}, {}
+	M.picks, M.order, M.alternatives, M.uniqueAlts = {}, {}, {}, {}
 	supportList, modPoolCache = nil, {}
 	math.randomseed(1)
 	progress(1, "start", "")
 	newBuild()
 	spec = build.spec
 	local asc = chooseClass()
-	S.class = asc.class
+	S.class, M.ascendancy = asc.class, asc.name
 	build.characterLevel, build.characterLevelAutoMode = S.level, false
 	spec:SelectClass(asc.classId)
 	if S.level >= 25 then spec:SelectAscendClass(asc.id) end
@@ -1346,6 +1381,7 @@ function M.generate(request)
 	local alts = chooseSkill()
 	if #alts == 0 then error("NO_SKILL") end
 	local main = alts[1]
+	for i = 2, m_min(4, #alts) do t_insert(M.alternatives, { name = alts[i].gem.name, weapon = alts[i].weapon, ratio = alts[i].dps / m_max(1, main.dps), setup = alts[i].comfort < -0.2 or nil }) end
 	local group = setMain(main.gem, main.weapon)
 	S.weaponType = main.weapon
 	progress(25, "supports", main.gem.name)
@@ -1371,12 +1407,298 @@ function M.generate(request)
 	gearPass(0, 91, 96) -- same bases, mods chosen again for the finished tree
 	if S.uniques then uniquePass(S.budget == 1 and 1 or 3) end
 	anoint()
-	local flaskList = flasks()
+	flasks()
 	progress(98, "finish", "")
 	socketSupports(group, supportSockets())
 	if S.theme == "minion" then fillMinions(group) end
-	local r = result(alts, asc, flaskList)
+	local r = result()
 	progress(100, "done", "")
+	return r
+end
+
+---------------------------------------------------------------- editing
+
+-- Goes back to a finished build (the table M.generate returned) so it can be edited.
+function M.open(saved)
+	S = saved.request
+	B = BUDGET[S.budget]
+	supportList, modPoolCache = nil, {}
+	loadBuildFromXML(saved.xml, saved.name)
+	spec = build.spec
+	M.ascendancy, M.alternatives, M.order = saved.ascendancy, saved.alternatives or {}, saved.tree.order or {}
+	M.picks, M.uniqueAlts = {}, {}
+	for slot, p in pairs(saved.session.picks) do
+		p.base = p.base and data.itemBases[p.base]
+		if p.base or p.unique then M.picks[slot] = p end
+	end
+	for _, g in ipairs(saved.gear) do M.uniqueAlts[g.slot] = g.uniqueAlternatives or {} end
+	refreshAll()
+	return result()
+end
+
+local function modSource(slot)
+	if slot:find("^Jewel") then return "Jewel", 2 elseif slot:find("^Flask") then return "Flask", 1 elseif slot:find("^Charm") then return "Charm", 1 end
+	return "Item", 3
+end
+
+local function mainGem() return build.skillsTab.socketGroupList[1].gemList[1].gemData end
+
+-- Item types that can go in a slot; unlike the generator, off-hand weapons are allowed too.
+local function editTypes(slot)
+	if slot:find("^Jewel") then return { "Jewel" } elseif slot:find("^Flask") then return { "Flask" } elseif slot:find("^Charm") then return { "Charm" } end
+	local out, seen = {}, {}
+	local function add(t) if t and not seen[t] then seen[t] = true t_insert(out, t) end end
+	if slot == "Weapon 1" then
+		add(S.weaponType)
+		local asked = S.weapon
+		S.weapon = nil
+		for _, t in ipairs(skillWeapons(mainGem())) do add(t) end
+		S.weapon = asked
+		if not mainGem().grantedEffect.skillTypes[SkillType.Attack] then add("Wand") add("Staff") add("Sceptre") end
+	else
+		for _, t in ipairs(slotTypes(slot)) do add(t) end
+		if slot == "Weapon 2" and data.weaponTypeInfo[S.weaponType or ""] and data.weaponTypeInfo[S.weaponType].oneHand then
+			for _, t in ipairs(MARTIAL) do if data.weaponTypeInfo[t] and data.weaponTypeInfo[t].oneHand then add(t) end end
+			add("Sceptre")
+		end
+	end
+	return out
+end
+
+local function editBases(slot)
+	topBases(slot, 0) -- fills basesByType
+	local out, seen = {}, {}
+	for _, t in ipairs(editTypes(slot)) do
+		for _, b in ipairs(basesByType[t] or {}) do
+			if usableBase(b) and not seen[b.name] then
+				local item = makeItem(b, {})
+				if item and build.itemsTab:IsItemValidForSlot(item, slot) then
+					seen[b.name] = true
+					t_insert(out, b)
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- Every mod that can roll on a base, with all its tiers (best first).
+local function editMods(base, source)
+	local fam, out = {}, {}
+	for id, mod in pairs(data.itemMods[source]) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and modWeight(mod, base.tags) > 0 then
+			local shape = ""
+			for _, l in ipairs(mod) do shape = shape .. "|" .. l:gsub("%(?%-?[%d%.]+%-?[%d%.]*%)?", "#") end
+			local key = mod.type .. mod.group .. shape
+			if not fam[key] then
+				fam[key] = { type = mod.type, group = mod.group, tiers = {} }
+				t_insert(out, fam[key])
+			end
+			t_insert(fam[key].tiers, { id = id, level = mod.level, ranges = { unpack(mod) } })
+		end
+	end
+	for _, f in ipairs(out) do table.sort(f.tiers, function(a, b) if a.level ~= b.level then return a.level > b.level end return a.id > b.id end) end
+	table.sort(out, function(a, b) return a.tiers[1].id < b.tiers[1].id end)
+	return out
+end
+
+local function slotUniques(slot)
+	local types, out = {}, {}
+	for _, t in ipairs(editTypes(slot)) do types[t] = true end
+	for _, u in pairs(main.uniqueDB.list) do
+		if u.base and types[u.base.type] and usableBase(u.base) and (u.requirements and u.requirements.level or 0) <= S.level and build.itemsTab:IsItemValidForSlot(u, slot) then t_insert(out, u) end
+	end
+	table.sort(out, function(a, b) return a.name < b.name end)
+	return out
+end
+
+-- Everything the editor offers for a slot and a base (the equipped one by default).
+function M.options(q)
+	local slot, pick = q.slot, equipped(q.slot) and M.picks[q.slot]
+	local source, limit = modSource(slot)
+	local r = { slot = slot, limit = limit, roll = B.roll, bases = {}, uniques = {}, mods = {}, runes = {}, anoints = {} }
+	for _, b in ipairs(editBases(slot)) do t_insert(r.bases, { id = b.id, name = b.name, type = b.type, level = b.req and b.req.level or 0, implicit = b.implicit }) end
+	for _, u in ipairs(slotUniques(slot)) do
+		local mods = {}
+		for _, l in ipairs(u.explicitModLines) do if u:GetModLineVariantCount(l) > 0 then t_insert(mods, plain(itemLib.formatModLine(l))) end end
+		t_insert(r.uniques, { id = u.name, name = plain(u.title or u.name), base = u.baseName, mods = mods })
+	end
+	r.pick = pick and session().picks[slot] or nil
+	local base = q.base and data.itemBases[q.base] or not q.base and pick and pick.base
+	if base then
+		r.base = base.id
+		r.mods = editMods(base, source)
+		local item = makeItem(base, {})
+		local ok, valid = pcall(function() return build.itemsTab:GetValidRunesForItem(item) end)
+		r.sockets = (base.weapon or base.armour) and base.socketLimit or 0
+		if ok and r.sockets > 0 then
+			for _, x in ipairs(valid) do
+				if x.name ~= "None" and (x.levelReq or 0) <= S.level then
+					local l = {}
+					for _, t in ipairs(x.lines) do if not t:find("^Bonded:") then t_insert(l, t) end end
+					t_insert(r.runes, { name = x.name, text = table.concat(l, " / ") })
+				end
+			end
+		end
+		if base.type == "Amulet" then
+			for _, n in pairs(spec.nodes) do
+				if n.type == "Notable" and not n.ascendancyName and n.recipe and #n.recipe > 0 then t_insert(r.anoints, { name = n.dn, stats = n.sd, recipe = n.recipe }) end
+			end
+			table.sort(r.anoints, function(a, b) return a.name < b.name end)
+		end
+	end
+	return r
+end
+
+local function unequip(slot)
+	local item = equipped(slot)
+	M.picks[slot], M.uniqueAlts[slot] = nil, nil
+	if not item then return end
+	build.itemsTab.slots[slot]:SetSelItemId(0)
+	build.itemsTab:DeleteItem(item, true)
+	refresh()
+end
+
+local function putOn(slot, item, pick)
+	if not item or not item.base then error("BAD_ITEM", 0) end
+	M.picks[slot], M.uniqueAlts[slot] = pick, nil
+	equip(slot, item)
+	if slot == "Weapon 1" then
+		S.weaponType = item.base.type
+		local off = equipped("Weapon 2")
+		if off and not build.itemsTab:IsItemValidForSlot(off, "Weapon 2") then unequip("Weapon 2") end
+	end
+end
+
+-- Whatever is left has to be reachable in the order it is listed, so it can be followed while levelling.
+local function sortOrder()
+	local left, placed, out = {}, {}, {}
+	for _, id in ipairs(M.order) do if spec.allocNodes[id] then t_insert(left, id) end end
+	for id, n in pairs(spec.allocNodes) do if n.type == "ClassStart" then placed[id] = true end end
+	while #left > 0 do
+		local at
+		for i, id in ipairs(left) do
+			for _, l in ipairs(spec.nodes[id].linked) do if placed[l.id] then at = i break end end
+			if at then break end
+		end
+		local id = table.remove(left, at or 1)
+		placed[id] = true
+		t_insert(out, id)
+	end
+	M.order = out
+end
+
+local EDIT = {}
+
+function EDIT.take(op)
+	local node = spec.nodes[op.id]
+	if not node or node.alloc or not node.path or #node.path == 0 then error("NO_PATH", 0) end
+	allocate(node)
+	if not node.alloc then error("NO_PATH", 0) end
+end
+
+function EDIT.drop(op)
+	local node = spec.allocNodes[op.id]
+	if not node or node.isQuestReward or node.isFreeAllocate or node.type:find("ClassStart") then error("NO_DROP", 0) end
+	spec:DeallocNode(node)
+	for slot in pairs(M.picks) do
+		local id = tonumber(slot:match("^Jewel (%d+)$"))
+		if id and not spec.allocNodes[id] then unequip(slot) end
+	end
+	sortOrder()
+end
+
+-- Attribute of a node, or the option of a reward that lets you choose
+function EDIT.choose(op)
+	if op.attribute then spec:SwitchAttributeNode(op.id, op.attribute) else spec:SwitchVariantNode(op.id, op.option) end
+	spec:BuildAllDependsAndPaths()
+	-- the node may be a new object: the list of taken nodes has to hold the current one
+	spec.allocNodes[op.id] = spec.nodes[op.id]
+end
+
+function EDIT.remove(op) unequip(op.slot) end
+
+function EDIT.equip(op)
+	if op.unique then
+		for _, u in pairs(main.uniqueDB.list) do
+			if u.name == op.unique then
+				local copy = new("Item"):Item(u:BuildRaw())
+				copy:BuildModList()
+				return putOn(op.slot, copy, { unique = u.name, edited = true })
+			end
+		end
+		error("BAD_ITEM", 0)
+	end
+	local base = data.itemBases[op.base]
+	if not base then error("BAD_ITEM", 0) end
+	local source = modSource(op.slot)
+	local pick = { base = base, mods = {}, runes = {}, edited = true }
+	for _, m in ipairs(op.mods or {}) do
+		local mod = m.id and data.itemMods[source][m.id]
+		if mod then
+			local lines = {}
+			for _, l in ipairs(mod) do t_insert(lines, rollLine(l, m.roll)) end
+			t_insert(pick.mods, { id = m.id, roll = m.roll, type = mod.type, group = mod.group, level = mod.level, lines = lines, ranges = { unpack(mod) } })
+		elseif m.text then
+			t_insert(pick.mods, { type = "Custom", lines = { m.text } })
+		end
+	end
+	local plainItem = makeItem(base, {})
+	for _, name in ipairs(op.runes or {}) do
+		for _, r in ipairs(build.itemsTab:GetValidRunesForItem(plainItem)) do if r.name == name then t_insert(pick.runes, r) break end end
+	end
+	for _, n in pairs(spec.nodes) do
+		if op.anoint and n.dn == op.anoint and n.type == "Notable" and n.recipe and #n.recipe > 0 then pick.anoint = { name = n.dn, stats = n.sd, recipe = n.recipe } break end
+	end
+	local item = makeItem(base, pick.mods, { runes = pick.runes, anoint = pick.anoint and pick.anoint.name })
+	putOn(op.slot, item, pick)
+	-- Lines Path of Building does not understand stay on the item but change no number
+	local unknown = {}
+	for _, l in ipairs(item.explicitModLines) do
+		if l.extra then for _, m in ipairs(op.mods) do if m.text and l.line == m.text then t_insert(unknown, m.text) end end end
+	end
+	return unknown
+end
+
+-- The generator's own choice of mods and runes for a base
+function EDIT.craft(op)
+	local base, old = data.itemBases[op.base], M.picks[op.slot]
+	if not base then error("BAD_ITEM", 0) end
+	local source, limit = modSource(op.slot)
+	local item, _, mods = craft(op.slot, base, source, limit, limit)
+	if not item then error("BAD_ITEM", 0) end
+	local anointed = base.type == "Amulet" and old and old.anoint or nil
+	if anointed then item = makeItem(base, mods, { anoint = anointed.name }) end
+	local runes
+	if source == "Item" then
+		local best, _, r = pickRunes(op.slot, item, base, mods, anointed and anointed.name)
+		item, runes = best, r
+	end
+	putOn(op.slot, item, { base = base, mods = mods, runes = runes, anoint = anointed })
+end
+
+function M.edit(op)
+	local unknown = EDIT[op.op](op)
+	refresh()
+	local r = result()
+	r.unknown = unknown
+	return r
+end
+
+-- What taking or leaving a node would change, without doing it.
+function M.peek(q)
+	local node = spec.nodes[q.id]
+	if not node then return {} end
+	local r, set = { ids = {}, drop = node.alloc or nil }, {}
+	for _, n in ipairs(node.alloc and node.depends or not node.alloc and node.path and spec:GetEffectiveAllocationPath(node) or {}) do
+		if not n.isFreeAllocate and (n.alloc or false) == (node.alloc or false) then set[n] = true t_insert(r.ids, n.id) end
+	end
+	if #r.ids == 0 then return r end
+	local function sum(o) return (o.CombinedDPS or 0) + (o.Minion and o.Minion.CombinedDPS or 0) end
+	local now = calc({}, false)
+	local dps, ehp = sum(now), now.TotalEHP or 0
+	local ok, o = pcall(calc, node.alloc and { removeNodes = set } or { addNodes = set }, false)
+	if ok and dps > 0 and ehp > 0 then r.dps, r.ehp = sum(o) / dps - 1, (o.TotalEHP or 0) / ehp - 1 end
 	return r
 end
 

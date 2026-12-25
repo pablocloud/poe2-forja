@@ -18,11 +18,20 @@ local gen = dofile("../../gen.lua")
 
 function forja_catalog() return dkjson.encode(gen.catalog()) end
 function forja_tree() return dkjson.encode(gen.treeGeometry()) end
-function forja_generate(json)
-	local ok, r = xpcall(gen.generate, function(e)
-		if type(e) == "string" and e:find("NO_SKILL") then return "NO_SKILL" end
-		return debug.traceback(tostring(e))
-	end, dkjson.decode(json))
-	if not ok then return dkjson.encode({ error = r }) end
-	return dkjson.encode(r)
+
+local function answer(f)
+	return function(json)
+		local ok, r = xpcall(f, function(e)
+			-- short codes are for the interface; anything else is a real failure
+			local code = type(e) == "string" and (e:find("NO_SKILL") and "NO_SKILL" or e:match("^%u+_%u+$"))
+			return code or debug.traceback(tostring(e))
+		end, dkjson.decode(json))
+		return dkjson.encode(ok and r or { error = r })
+	end
 end
+
+forja_generate = answer(gen.generate)
+forja_open = answer(gen.open) -- a finished build, to go on editing it
+forja_edit = answer(gen.edit) -- one change to the open build
+forja_options = answer(gen.options) -- what can go in a gear slot
+forja_peek = answer(gen.peek) -- effect of taking or leaving a passive

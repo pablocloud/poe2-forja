@@ -13,6 +13,7 @@
     <div class="ask-row">
       <textarea id="prompt" rows="2" spellcheck="false" placeholder="Una pathfinder con veneno que se juegue con una sola skill"></textarea>
       <button id="go" class="primary" type="submit" disabled>Montar build</button>
+      <button id="openLibrary" type="button">Mis builds</button>
     </div>
     <div class="reqs" id="reqs" aria-label="Requisitos entendidos"></div>
   </form>
@@ -28,16 +29,25 @@
     <div class="who"><h1 id="name"></h1><p id="sub"></p></div>
     <dl class="stats" id="stats"></dl>
   </section>
+  <div class="toolbar">
   <nav class="tabs" role="tablist" id="tabs">
     <button role="tab" data-tab="tree" aria-selected="true">Árbol de pasivas</button>
     <button role="tab" data-tab="gear" aria-selected="false">Equipo</button>
     <button role="tab" data-tab="skills" aria-selected="false">Skills</button>
     <button role="tab" data-tab="export" aria-selected="false">Llevar al juego</button>
   </nav>
+  <p id="change" role="status"></p>
+  <div class="acts">
+    <button type="button" id="undo" disabled>Deshacer</button><button type="button" id="redo" disabled>Rehacer</button>
+    <button type="button" id="save">Guardar</button><button type="button" id="saveAs" hidden>Guardar como</button>
+  </div>
+  </div>
   <section class="panel tree-panel" data-panel="tree">
     <div class="canvas-wrap"><canvas id="tree"></canvas>
       <div class="tip" id="tip" hidden></div>
-      <div class="zoom"><button type="button" data-zoom="1.4" aria-label="Acercar">+</button><button type="button" data-zoom="0.71" aria-label="Alejar">−</button><button type="button" data-zoom="fit">Encajar</button></div>
+      <div class="node-menu" id="nodeMenu" hidden></div>
+      <div class="find" id="find" hidden><input type="search" id="findText" placeholder="Buscar pasiva por nombre o efecto" aria-label="Buscar pasiva"><p id="findHint">Pulsa una pasiva para cogerla o quitarla.</p><ul id="found"></ul></div>
+      <div class="zoom"><button type="button" id="treeEdit" aria-pressed="false">Editar pasivas</button><button type="button" data-zoom="1.4" aria-label="Acercar">+</button><button type="button" data-zoom="0.71" aria-label="Alejar">−</button><button type="button" data-zoom="fit">Encajar</button></div>
       <div class="level"><label for="lvl">Nivel <output id="lvlOut"></output></label><input id="lvl" type="range" min="2" max="100" step="1"><span id="pts"></span></div>
     </div>
     <aside id="passives"></aside>
@@ -81,6 +91,27 @@
   <p id="newsVersion"></p>
   <ul id="newsList" class="news"></ul>
   <div class="actions"><button type="button" class="primary" id="newsOk">Entendido</button></div>
+</dialog>
+<dialog id="library" class="wide" aria-labelledby="libraryTitle">
+  <div class="lib-head"><h2 id="libraryTitle">Mis builds</h2><button type="button" id="newFolder">Carpeta nueva</button><button type="button" id="libraryClose">Cerrar</button></div>
+  <p class="error" id="libraryError" role="alert" hidden></p>
+  <div class="lib"><ul id="folders" aria-label="Carpetas"></ul><div><div id="folderHead"></div><ul id="saved"></ul></div></div>
+</dialog>
+<dialog id="place" aria-labelledby="placeTitle">
+  <form id="placeForm">
+    <h2 id="placeTitle"></h2>
+    <label>Nombre<input type="text" id="placeName" required maxlength="100" autocomplete="off" spellcheck="false"></label>
+    <label>Carpeta<select id="placeFolder"></select></label>
+    <label id="placeNewRow" hidden>Nombre de la carpeta nueva<input type="text" id="placeNew" maxlength="100" autocomplete="off" spellcheck="false"></label>
+    <p class="error" id="placeError" role="alert" hidden></p>
+    <div class="actions"><button type="submit" class="primary" id="placeOk"></button><button type="button" id="placeCancel">Cancelar</button></div>
+  </form>
+</dialog>
+<dialog id="ask" aria-labelledby="askTitle">
+  <form method="dialog">
+    <h2 id="askTitle"></h2><p id="askText"></p>
+    <div class="actions"><button value="ok" class="primary" id="askOk"></button><button value="no">Cancelar</button></div>
+  </form>
 </dialog>
 <script type="module" src="app.js"></script>
 </body>

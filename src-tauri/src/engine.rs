@@ -12,6 +12,10 @@ pub enum Job {
     Catalog,
     Tree,
     Generate(String),
+    Open(String),
+    Edit(String),
+    Options(String),
+    Peek(String),
 }
 
 type Reply = Sender<Result<String, String>>;
@@ -73,6 +77,10 @@ fn run_job(lua: &Lua, job: Job) -> Result<String, String> {
         Job::Catalog => call("forja_catalog", None),
         Job::Tree => call("forja_tree", None),
         Job::Generate(req) => call("forja_generate", Some(req)),
+        Job::Open(build) => call("forja_open", Some(build)),
+        Job::Edit(op) => call("forja_edit", Some(op)),
+        Job::Options(slot) => call("forja_options", Some(slot)),
+        Job::Peek(node) => call("forja_peek", Some(node)),
     }
     .map_err(|e| e.to_string())
 }
