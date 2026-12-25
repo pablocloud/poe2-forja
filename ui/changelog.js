@@ -3,6 +3,21 @@
 // `npm version` no deja publicar una versión sin su entrada: ponla la primera, pensando en quien usa la app.
 export const CHANGES = [
   {
+    version: "1.3.0",
+    news: [
+      ["Builds con mucho más daño", "El árbol y el equipo ya no se van a defensa cuando tienes aguante de sobra: esos puntos van a daño. Vuelve a montar tus builds para notarlo."],
+      ["Maldiciones y marcas", "La app las prueba y añade la que más ayuda contra jefes. Con «Un solo botón» solo usa las que no hay que pulsar."],
+      ["Más gemas de apoyo, runas y joyas", "Todos los presupuestos cuentan con más gemas de apoyo y joyas. Empezar de cero ahora también lleva runas."],
+      ["Esbirros", "El DPS suma todos tus esbirros, no solo uno, y la app busca Espíritu para llevar más."],
+    ],
+    en: [
+      ["Builds with much more damage", "The tree and gear no longer pile up defence once you are sturdy enough: those points go to damage. Build yours again to see it."],
+      ["Curses and marks", "The app tries them and adds the one that helps most against bosses. With “Only one skill” it only uses those you don't have to press."],
+      ["More support gems, runes and jewels", "Every budget now counts on more support gems and jewels. Starting from scratch gets runes too."],
+      ["Minions", "DPS adds up all your minions instead of just one, and the app looks for Spirit to bring more."],
+    ],
+  },
+  {
     version: "1.2.0",
     news: [
       ["En español y en inglés", "Elige el idioma abajo a la derecha. Cambia toda la app, también los nombres de habilidades, objetos y pasivas y sus efectos, con los textos del juego."],

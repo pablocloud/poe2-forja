@@ -1,6 +1,6 @@
 [package]
 name = "poe2-forja"
-version = "1.2.0"
+version = "1.3.0"
 description = "Generador de builds para Path of Exile 2"
 edition = "2021"
 

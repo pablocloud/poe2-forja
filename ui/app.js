@@ -151,7 +151,7 @@ function render() {
   const stat = (k, v, title) => el("div", { title }, el("dt", {}, k), el("dd", {}, v));
   const res = (c, v) => el("b", { class: c }, `${Math.round(v ?? 0)}% `);
   $("stats").replaceChildren(
-    s.MinionDPS ? stat(t("DPS de esbirros"), fmt(s.MinionDPS)) : stat(t("DPS contra jefe"), fmt(total), t("Calculado con el motor de Path of Building contra un jefe normal")),
+    s.MinionDPS ? stat(t("DPS de esbirros"), fmt(s.MinionDPS)) : stat(t("DPS contra jefe"), fmt(total), t("Calculado con el motor de Path of Building contra un jefe normal que ya sufre los efectos de tu daño, como veneno, conmoción o ignición")),
     ...(dot > 0 && !s.MinionDPS ? [stat(t("de ello, daño en el tiempo"), fmt(dot))] : []),
     stat(t("Vida"), fmt(s.Life)),
     ...(s.EnergyShield > 50 ? [stat(t("Escudo de energía"), fmt(s.EnergyShield))] : []),
@@ -509,7 +509,9 @@ function itemCard(g, label) {
 }
 
 function renderSkills() {
-  const [main, ...buffs] = build.skills;
+  const main = build.skills[0];
+  const curses = build.skills.slice(1).filter((s) => s.label === "Curse");
+  const buffs = build.skills.slice(1).filter((s) => s.label !== "Curse");
   const root = $("skills");
   const sub = (g, first) => [first && t("Nivel {0}", g.level), first && g.quality ? t("calidad {0}%", g.quality) : null, g.lineage && t("Linaje"), g.count && t("{0} esbirros", g.count)].filter(Boolean).join(", ");
   const gem = (g, lead, first) => {
@@ -525,6 +527,9 @@ function renderSkills() {
     el("section", { class: "group" }, el("h2", {}, t("Habilidad principal")),
       el("p", { class: "hint" }, build.request.oneSkill ? t("Es la única que tienes que pulsar. Las de abajo son permanentes: se activan una vez y reservan Espíritu.") : t("La habilidad con la que haces el daño.")),
       skill(main, true)),
+    curses.length ? el("section", { class: "group" }, el("h2", {}, t("Contra jefes")),
+      el("p", { class: "hint" }, t("Lánzala una vez al empezar y renuévala cuando se acabe. Su efecto ya está sumado en el DPS. Si no quieres otro botón, marca «Un solo botón».")),
+      el("div", { class: "buffs" }, curses.map((b) => skill(b)))) : "",
     buffs.length ? el("section", { class: "group" }, el("h2", {}, t("Efectos permanentes")),
       buffs.some((b) => b.label === "BuffExtra") ? el("p", { class: "hint" }, t("Dependen del combate, así que su efecto no está sumado en los números de arriba.")) : null,
       el("div", { class: "buffs" }, buffs.map((b) => skill(b)))) : "",

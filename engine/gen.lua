@@ -48,9 +48,18 @@ local THEME = {
 	minion = { minion = true, words = { "minion", "companion", "undead" } },
 }
 
+-- Persistent minions: the calculator gives the damage of one of them, and Spirit decides how many there are.
+-- Measured in fractions, so that Spirit is worth something before it is enough for one more minion.
+local function minionCount(o)
+	local group = build.skillsTab.socketGroupList[1]
+	local n = group and group.gemList[1] and group.gemList[1].count or 1
+	if S.minionSpirit and S.minionSpirit > 0 then n = m_max(0.05, n + (o.SpiritUnreserved or 0) / S.minionSpirit) end
+	return n
+end
+
 local function themeDps(o)
 	local total = o.CombinedDPS or 0
-	local minion = o.Minion and o.Minion.CombinedDPS or 0
+	local minion = (o.Minion and o.Minion.CombinedDPS or 0) * minionCount(o)
 	local th = THEME[S.theme or ""]
 	if not th then return total + minion end
 	if th.minion then return minion + total * 0.05 end
@@ -71,12 +80,27 @@ local function themeDps(o)
 	return total * (0.3 + 0.7 * share)
 end
 
-local WEIGHTS = { damage = { 1, 0.45 }, balanced = { 1, 0.8 }, tanky = { 0.7, 1.2 } }
+-- How much a level 90 character should survive: total effective life and the biggest single hit.
+-- Up to there defence is worth as much as damage; what goes beyond is worth little, so it goes to damage.
+local DEFENCE = {
+	damage = { ehp = 18000, hit = 3500, below = 0.8, above = 0.06 },
+	balanced = { ehp = 32000, hit = 5000, below = 1, above = 0.1 },
+	tanky = { ehp = 110000, hit = 9000, below = 1.2, above = 0.35 },
+}
+
+local function enough(value, target, d)
+	local x = m_log((value + 1) / target)
+	return x < 0 and d.below * x or d.above * x
+end
 
 local function score(o)
-	local w = WEIGHTS[S.focus] or WEIGHTS.balanced
-	local s = w[1] * m_log(themeDps(o) + 1) + w[2] * m_log((o.TotalEHP or 0) + 1)
-	s = s + 0.12 * m_log((o.Life or 0) + (o.EnergyShield or 0) + 1)
+	local d = DEFENCE[S.focus] or DEFENCE.balanced
+	local scale = (S.level / 90) ^ 2
+	local s = m_log(themeDps(o) + 1) + 0.6 * enough(o.TotalEHP or 0, d.ehp * scale, d)
+	local worst = math.huge
+	for _, t in ipairs { "Physical", "Fire", "Cold", "Lightning" } do worst = m_min(worst, o[t .. "MaximumHitTaken"] or 0) end
+	s = s + 0.5 * enough(worst, d.hit * scale, d)
+	s = s + 0.05 * m_log((o.Life or 0) + (o.EnergyShield or 0) + 1)
 	for _, r in ipairs { "FireResist", "ColdResist", "LightningResist" } do
 		s = s - 0.012 * m_max(0, 75 - (o[r] or 0))
 	end
@@ -86,7 +110,7 @@ local function score(o)
 		if req > have then s = s - 0.25 - 1.5 * (req - have) / req end
 	end
 	local spirit = o.SpiritUnreserved or 0
-	if spirit < 0 then s = s - 1 + spirit / 50 end
+	if spirit < 0 and not S.minionSpirit then s = s - 1 + spirit / 50 end
 	-- A build that is played with one button has to be able to keep pressing it
 	local cost = o.ManaPerSecondCost or ((o.ManaCost or 0) * (o.Speed or 1))
 	if cost > 0 then
@@ -108,9 +132,9 @@ M.score = score
 ---------------------------------------------------------------- items
 
 local BUDGET = {
-	{ level = 55, roll = 0.4, supports = 3, sockets = 0, gemQ = 0, lineage = false },
-	{ level = 74, roll = 0.55, supports = 4, sockets = 1, gemQ = 10, lineage = false },
-	{ level = 82, roll = 0.8, supports = 5, sockets = 1, gemQ = 20, lineage = true },
+	{ level = 60, roll = 0.4, supports = 4, sockets = 1, gemQ = 0, jewels = 2, lineage = false },
+	{ level = 74, roll = 0.55, supports = 5, sockets = 1, gemQ = 10, jewels = 4, lineage = false },
+	{ level = 82, roll = 0.8, supports = 5, sockets = 1, gemQ = 20, jewels = 6, lineage = true },
 }
 local B
 
@@ -471,6 +495,24 @@ local function removeGroup(g)
 	end
 end
 
+-- Highest level of a secondary gem whose attributes the character already has
+local function fittingLevel(gem)
+	local o = build.calcsTab.mainOutput
+	local gi = gemInstance(gem, gemLevelFor(), 0)
+	local g = { label = "", enabled = true, gemList = { gi }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+	for level = gi.level, 1, -1 do
+		gi.level = level
+		build.skillsTab:ProcessSocketGroup(g)
+		local ok = true
+		for _, a in ipairs { "Str", "Dex", "Int" } do
+			local need = gi["req" .. a] or 0
+			if need > (o[a] or 0) and need > (o["Req" .. a] or 0) then ok = false end
+		end
+		if ok then return level end
+	end
+	return 1
+end
+
 local function weaponList(gem)
 	local wr = gem.weaponRequirements
 	local e = gem.grantedEffect
@@ -548,7 +590,7 @@ local function comfort(gem, o)
 	if hasTag(gem, "Projectile") then k = k + 0.1 end
 	-- Skills whose own description is about the requested theme
 	local th = THEME[S.theme or ""]
-	if th and (gem.grantedEffect.description or ""):lower():find(th.words[1], 1, true) then k = k + 0.7 end
+	if th and not th.minion and (gem.grantedEffect.description or ""):lower():find(th.words[1], 1, true) then k = k + 0.7 end
 	local desc = (gem.grantedEffect.description or ""):lower()
 	if desc:find("corpse", 1, true) then k = k - 1.8 end
 	if desc:find("under the cull", 1, true) then k = k - 1.5 end
@@ -556,6 +598,7 @@ local function comfort(gem, o)
 		if not hasTag(gem, "Persistent") then k = k - 1.5 end
 		if gem.name:find("Mount") then k = k - 3 end
 	end
+	if not S.oneSkill and (o.Cooldown or 0) > 0 then k = k - 0.6 end
 	if S.oneSkill then
 		for _, t in ipairs(HARD_COMBO) do if hasTag(gem, t) then k = k - 0.9 end end
 		-- Placed objects with a limit, detonations and skills that consume a setup are not "press one button"
@@ -653,6 +696,7 @@ local function socketSupports(group, n)
 	for i = #group.gemList, 2, -1 do table.remove(group.gemList, i) end
 	refresh()
 	local cur = score(build.calcsTab.mainOutput)
+	local cooldown = build.calcsTab.mainOutput.Cooldown or 0
 	local pool
 	local lineage = 0
 	for slot = 1, n do
@@ -666,7 +710,7 @@ local function socketSupports(group, n)
 				table.remove(group.gemList)
 				if ok then
 					local s = score(o)
-					if (o.Cooldown or 0) > 0 and S.oneSkill then s = s - 1 end
+					if (o.Cooldown or 0) > 0 and cooldown == 0 then s = s - (S.oneSkill and 1.5 or 1) end
 					if s == s then
 						t_insert(scored, { g = g, s = s })
 						if not bestS or s > bestS then best, bestS = g, s end
@@ -697,7 +741,12 @@ local function setMain(gem, weapon)
 	starterWeapon(weapon, gem)
 	local g = addGroup({ gemInstance(gem, gemLevelFor(), B.gemQ) }, "Main")
 	build.mainSocketGroup = 1
-	refresh()
+	S.minionSpirit = nil
+	local first = refresh()
+	if hasTag(gem, "Persistent") and gem.grantedEffect.minionList then
+		S.minionSpirit = (first.Spirit or 0) - (first.SpiritUnreserved or 0)
+		if S.minionSpirit <= 0 then S.minionSpirit = nil end
+	end
 	-- Skills with several parts (arrow + poison burst...): optimise the part that carries the theme
 	local e = gem.grantedEffect
 	local best, bestV
@@ -777,7 +826,9 @@ local THEME_BUFFS = {
 -- Persistent minions: summon as many as the free Spirit allows
 local function fillMinions(group)
 	local gi = group.gemList[1]
-	if not hasTag(gi.gemData, "Persistent") then return end
+	if not S.minionSpirit then return end
+	gi.count = 1
+	refresh()
 	for n = 2, 20 do
 		gi.count = n
 		local o = refresh()
@@ -785,8 +836,47 @@ local function fillMinions(group)
 	end
 end
 
+-- Curses and marks. Pressed by hand on bosses, or as an aura with Blasphemy, which costs Spirit but no button.
+local function addCurse()
+	local curses, blasphemy = {}, nil
+	for _, g in pairs(data.gems) do
+		if (g.Tier or 0) > 0 and unlocked(g) and not g.grantedEffect.support then
+			local st = g.grantedEffect.skillTypes
+			if g.name == "Blasphemy" then blasphemy = g elseif hasTag(g, "Curse") or not S.oneSkill and st[SkillType.Mark] and g.name:find("Mark$") then t_insert(curses, g) end
+		end
+	end
+	table.sort(curses, function(a, b) return a.id < b.id end)
+	local before = score(calc({}, false))
+	local best, bestS
+	local function try(label, make, cost)
+		local grp = addGroup(make(), label)
+		local ok, o = pcall(calc, {}, false)
+		removeGroup(grp)
+		if not ok or (o.SpiritUnreserved or 0) < 0 and not S.minionSpirit then return end
+		local s = score(o) - cost
+		if s > before + 0.01 and (not bestS or s > bestS) then best, bestS = { label = label, make = make }, s end
+	end
+	for _, c in ipairs(curses) do
+		local level, aura = fittingLevel(c), blasphemy and fittingLevel(blasphemy)
+		if blasphemy and hasTag(c, "Curse") then try("Buff", function() return { gemInstance(blasphemy, aura, 0), gemInstance(c, level, 0) } end, 0) end
+		-- one more button: only when it was not ruled out, and when it pays
+		if not S.oneSkill then try("Curse", function() return { gemInstance(c, level, 0) } end, 0.04) end
+	end
+	if best then
+		addGroup(best.make(), best.label)
+		build.mainSocketGroup = 1
+		refresh()
+	end
+end
+
 -- Permanent buffs: they reserve Spirit and never have to be pressed.
 local function addBuffs()
+	-- started again every time: the best choice changes with the tree and the gear
+	for i = #build.skillsTab.socketGroupList, 1, -1 do
+		local g = build.skillsTab.socketGroupList[i]
+		if g.label:find("^Buff") or g.label == "Curse" then table.remove(build.skillsTab.socketGroupList, i) end
+	end
+	refresh()
 	local cands = {}
 	for _, g in pairs(data.gems) do
 		if not g.grantedEffect.support and hasTag(g, "Persistent") and (g.Tier or 0) > 0 and unlocked(g) and not hasTag(g, "Minion") and g.gemType ~= "Minion"
@@ -807,10 +897,10 @@ local function addBuffs()
 		local best, bestS
 		for _, g in ipairs(cands) do
 			if not added[g.id] then
-				local grp = addGroup({ gemInstance(g, gemLevelFor(), 0) }, "Buff")
+				local grp = addGroup({ gemInstance(g, fittingLevel(g), 0) }, "Buff")
 				local ok, o = pcall(calc, {}, false)
 				removeGroup(grp)
-				if ok and (o.SpiritUnreserved or 0) >= 0 then
+				if ok and ((o.SpiritUnreserved or 0) >= 0 or S.minionSpirit) then
 					local s = score(o)
 					if s > cur + 0.004 and (not bestS or s > bestS) then best, bestS = g, s end
 				end
@@ -818,10 +908,11 @@ local function addBuffs()
 		end
 		if not best then break end
 		added[best.id] = true
-		addGroup({ gemInstance(best, gemLevelFor(), 0) }, "Buff")
+		addGroup({ gemInstance(best, fittingLevel(best), 0) }, "Buff")
 		build.mainSocketGroup = 1
 		refresh()
 	end
+	addCurse()
 	-- Useful buffs whose effect depends on the fight: the calculator leaves them out of the numbers
 	local wanted = {}
 	for _, n in ipairs(THEME_BUFFS[S.theme or ""] or {}) do t_insert(wanted, n) end
@@ -833,7 +924,7 @@ local function addBuffs()
 		for _, g in ipairs(cands) do
 			if g.name == name and not added[g.id] then
 				local before = score(calc({}, false))
-				local grp = addGroup({ gemInstance(g, gemLevelFor(), 0) }, "BuffExtra")
+				local grp = addGroup({ gemInstance(g, fittingLevel(g), 0) }, "BuffExtra")
 				refresh()
 				local o2 = build.calcsTab.mainOutput
 				if (o2.SpiritUnreserved or 0) < 0 or score(o2) < before - 0.02 then
@@ -993,7 +1084,11 @@ local function growTree(target, from, to)
 end
 
 -- Remove the weakest branches and let the tree grow again where it pays more.
+-- Small cuts first; when they stop paying, bigger ones get out of a shape that small ones cannot leave.
+local CUTS = { 10, 20, 35 }
+
 local function pruneTree(rounds, from, to)
+	local cut = 1
 	for r = 1, rounds do
 		progress(from + (to - from) * (r - 1) / rounds, "prune", "")
 		local cur = score(calc({}, false))
@@ -1005,7 +1100,7 @@ local function pruneTree(rounds, from, to)
 			if (node.type == "Notable" or node.type == "Normal" or node.type == "Keystone") and not node.ascendancyName and not node.isQuestReward and node.depends then
 				local set, n = {}, 0
 				for _, d in ipairs(node.depends) do set[d] = true n = n + 1 end
-				if n > 0 and n <= 7 then
+				if n > 0 and n <= 9 then
 					local ok, o = pcall(calc, { removeNodes = set }, false)
 					if ok then t_insert(worst, { node = node, v = (cur - score(o)) / n, n = n, id = id }) end
 				end
@@ -1015,8 +1110,8 @@ local function pruneTree(rounds, from, to)
 		local undo = spec:CreateUndoState()
 		local removed = 0
 		for _, w in ipairs(worst) do
-			if removed >= 10 then break end
-			if spec.allocNodes[w.id] and #spec.allocNodes[w.id].depends <= 7 then
+			if removed >= CUTS[cut] then break end
+			if spec.allocNodes[w.id] and #spec.allocNodes[w.id].depends <= 9 then
 				local n0 = pointsUsed()
 				spec:DeallocNode(spec.allocNodes[w.id])
 				removed = removed + n0 - pointsUsed()
@@ -1032,7 +1127,8 @@ local function pruneTree(rounds, from, to)
 			M.order = before.order
 			spec = build.spec
 			refresh()
-			break
+			cut = cut + 1
+			if cut > #CUTS then break end
 		end
 	end
 end
@@ -1297,7 +1393,7 @@ local function result()
 		main.statSet = keep
 		o = refresh()
 	end
-	stats.MinionDPS = o.Minion and o.Minion.CombinedDPS or nil
+	stats.MinionDPS = o.Minion and o.Minion.CombinedDPS and o.Minion.CombinedDPS * (main.count or 1) or nil
 	local r = { parts = parts, themeDps = themeDps(o), request = S, class = S.class, ascendancy = M.ascendancy, level = S.level, stats = stats, skills = {}, gear = {}, alternatives = M.alternatives, flasks = {}, session = session() }
 	for _, g in ipairs(build.skillsTab.socketGroupList) do if g.label ~= "" and not g.source and gemInfo(g.gemList[1]).name ~= "" then
 		local e = { label = g.label, gems = {} }
@@ -1375,6 +1471,9 @@ function M.generate(request)
 	build.configTab.input.resistancePenalty = penalty
 	if S.theme == "poison" then build.configTab.input.conditionEnemyPoisoned = true end
 	if S.theme == "bleed" then build.configTab.input.conditionEnemyBleeding = true end
+	if S.theme == "lightning" then build.configTab.input.conditionEnemyShocked = true end
+	if S.theme == "cold" then build.configTab.input.conditionEnemyChilled = true end
+	if S.theme == "fire" or S.theme == "ignite" then build.configTab.input.conditionEnemyIgnited = true end
 	build.configTab:BuildModList()
 	refreshAll()
 
@@ -1393,10 +1492,11 @@ function M.generate(request)
 	growTree(m_floor(max * 0.55), 40, 58)
 	socketSupports(group, supportSockets())
 	gearPass(2, 58, 70)
-	local nJewels = S.level >= 60 and (S.budget == 1 and 1 or S.budget == 2 and 2 or 3) or 0
+	local nJewels = S.level >= 60 and m_min(B.jewels, m_floor((S.level - 50) / 7)) or 0
 	placeJewels(nJewels, 70, 72)
-	growTree(max, 72, 86)
-	pruneTree(2, 86, 91)
+	growTree(max, 72, 84)
+	addBuffs()
+	pruneTree(8, 84, 91)
 	-- ascendancy again, now that the build has its real shape
 	for id, n in pairs(spec.allocNodes) do
 		if n.ascendancyName and n.type ~= "AscendClassStart" then n.alloc = false spec.allocNodes[id] = nil end
@@ -1405,12 +1505,13 @@ function M.generate(request)
 	refresh()
 	growAscendancy()
 	gearPass(0, 91, 96) -- same bases, mods chosen again for the finished tree
+	addBuffs()
 	if S.uniques then uniquePass(S.budget == 1 and 1 or 3) end
 	anoint()
 	flasks()
 	progress(98, "finish", "")
 	socketSupports(group, supportSockets())
-	if S.theme == "minion" then fillMinions(group) end
+	fillMinions(group)
 	local r = result()
 	progress(100, "done", "")
 	return r
