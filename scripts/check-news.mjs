@@ -3,7 +3,7 @@
 import { CHANGES } from "../ui/changelog.js";
 
 const version = process.argv[2] || process.env.npm_new_version;
-if (!CHANGES.some((c) => c.version === version && c.news.length)) {
-  console.error(`Falta contar las novedades de la versión ${version}: añádelas en ui/changelog.js y repite.`);
+if (!CHANGES.some((c) => c.version === version && c.news.length && c.en?.length === c.news.length)) {
+  console.error(`Falta contar las novedades de la versión ${version}: añádelas en ui/changelog.js, en español y en inglés, y repite.`);
   process.exit(1);
 }

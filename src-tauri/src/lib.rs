@@ -1,5 +1,6 @@
 mod engine;
 mod library;
+mod menu;
 
 use base64::Engine as _;
 use engine::{Engine, Job};
@@ -87,6 +88,16 @@ fn library_delete(library: State<'_, Library>, path: String) -> Result<(), Strin
     library.delete(&path)
 }
 
+/// Puts the system menus in the language of the app ("es" or "en"). Only macOS has them.
+#[tauri::command]
+fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
+    if cfg!(target_os = "macos") {
+        let menu = menu::build(&app, &language).map_err(|e| e.to_string())?;
+        app.set_menu(menu).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Code that Path of Building accepts in "Import from code".
 #[tauri::command]
 fn pob_code(xml: String) -> Result<String, String> {
@@ -171,7 +182,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            catalog, tree, generate, open_build, edit_build, slot_options, peek_node, pob_code, save_file,
+            catalog, tree, generate, open_build, edit_build, slot_options, peek_node, pob_code, save_file, set_language,
             library_list, library_read, library_save, library_folder, library_move, library_delete
         ])
         .run(tauri::generate_context!())

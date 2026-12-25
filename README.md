@@ -25,7 +25,7 @@ El resultado se puede llevar al planificador del juego (archivo `.build`) o a Pa
 - El daño es el que calcula Path of Building contra un jefe normal. Lo que Path of Building no simula no cuenta en la elección.
 - El buscador es voraz: da una build buena y coherente, no la mejor posible.
 - No mira precios. El presupuesto limita el nivel de los mods, los supports y las runas.
-- Los nombres de skills, objetos y pasivas van en inglés.
+- Path of Building solo entiende inglés, así que el código que se copia para él va en inglés.
 
 ## Desarrollo
 
@@ -64,10 +64,15 @@ La app busca versiones nuevas en las *Releases* de GitHub 10 segundos después d
 
 Cada push a `main` compila los instaladores de los tres sistemas en GitHub Actions y los publica como `vX.Y.Z`. Si el número de versión no cambia, sustituye los instaladores de esa versión y las apps instaladas no avisan. La app de Mac lleva solo una firma local (ad hoc) y la de Windows ninguna, así que macOS y Windows avisarán la primera vez que se abra.
 
+### Idiomas
+
+La app está en español y en inglés. Los textos propios se escriben en español dentro de `t("…")` y su traducción va en `ui/lang/en.js`; `npm test` avisa si falta alguna. Los del juego están en `ui/lang/es.json`, que genera `npm run lang:update` con los textos oficiales del cliente. Los pocos que el juego no trae están traducidos a mano en `scripts/es-extra.json`. El motor siempre trabaja en inglés: `ui/game.js` traduce lo que se enseña, y los buscadores encuentran en los dos idiomas.
+
 ### Cuando salga un parche
 
 ```bash
 npm run engine:update
+npm run lang:update   # textos del juego en español; necesita Python 3
 npm run art:update    # iconos; necesita Python 3 con `pip install pillow zstandard`
 ```
 

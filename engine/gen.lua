@@ -166,7 +166,7 @@ local function modPool(base, source)
 end
 
 local function makeItem(base, mods, extra)
-	local lines = { "Rarity: RARE", "Objetivo", base.name }
+	local lines = { "Rarity: RARE", "PoE2 Forja", base.name }
 	if base.type == "Flask" or base.type == "Charm" then lines = { "Rarity: MAGIC", base.name } end
 	if base.weapon or base.armour or base.type == "Flask" then t_insert(lines, "Quality: 20") end
 	extra = extra or {}

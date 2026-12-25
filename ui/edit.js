@@ -1,5 +1,8 @@
 // Editor de una pieza de equipo: base, mods con su nivel y su valor, runas y unción.
 import { itemArt } from "./art.js";
+import * as game from "./game.js";
+import { t, tn } from "./i18n.js";
+import { LABELS } from "./parse.js";
 import { el, list, picture, plain } from "./dom.js";
 
 const RANGE = /\((-?[\d.]+)-(-?[\d.]+)\)/g;
@@ -11,6 +14,8 @@ export const rollLine = (line, roll) => line.replace(RANGE, (_, a, b) => {
 }).replaceAll("+-", "-");
 
 const hasRange = (tier) => tier.ranges.some((r) => r.search(RANGE) >= 0);
+// Tipos de arma y de escudo de Path of Building
+const TYPES = { ...LABELS.weapon, Sceptre: "Cetro", Quiver: "Carcaj", Focus: "Foco", Buckler: "Broquel", Targe: "Targe", "Tower Shield": "Escudo torre", "Crest Shield": "Escudo heráldico" };
 const KIND = { Prefix: "prefijo", Suffix: "sufijo" };
 
 /** De los mods que lleva la pieza, los que también pueden salir en la base de `families`. */
@@ -26,17 +31,17 @@ export function keepMods(mods, families, roll) {
   return out;
 }
 
-/** Botón que abre una lista con buscador. `items`: [{ value, text, note, art }]. */
+/** Botón que abre una lista con buscador. `items`: [{ value, text, note, art, alt }]. */
 function picker(label, items, onpick, open = false) {
   const results = el("ul", {});
-  const search = el("input", { type: "search", placeholder: "Buscar", "aria-label": `Buscar: ${label}` });
+  const search = el("input", { type: "search", placeholder: t("Buscar"), "aria-label": t("Buscar: {0}", label) });
   const fill = () => {
     const words = plain(search.value).split(/\s+/).filter(Boolean);
-    const found = items.filter((i) => { const t = plain(`${i.text} ${i.note ?? ""}`); return words.every((w) => t.includes(w)); });
+    const found = items.filter((i) => { const text = plain(`${i.text} ${i.note ?? ""} ${i.alt ?? ""}`); return words.every((w) => text.includes(w)); });
     results.replaceChildren(
       ...found.slice(0, 80).map((i) => el("li", {}, el("button", { type: "button", "aria-pressed": i.on === undefined ? null : String(i.on), onclick: () => onpick(i.value) }, picture(i.art), el("span", {}, i.text, i.note ? el("small", {}, i.note) : null)))),
-      found.length > 80 ? el("li", { class: "more" }, `Hay ${found.length - 80} más: escribe para acotar.`) : "",
-      found.length ? "" : el("li", { class: "more" }, "Nada con ese texto."));
+      found.length > 80 ? el("li", { class: "more" }, t("Hay {0} más: escribe para acotar.", found.length - 80)) : "",
+      found.length ? "" : el("li", { class: "more" }, t("Nada con ese texto")));
   };
   search.addEventListener("input", fill);
   const box = el("details", { class: "picker", open }, el("summary", {}, label), search, results);
@@ -52,7 +57,7 @@ function picker(label, items, onpick, open = false) {
 export async function itemEditor({ slot, label, load, apply, close }) {
   let options = await load();
   if (!list(options.bases).length && !list(options.uniques).length) {
-    return el("div", { class: "editor" }, el("h2", {}, label), el("p", { class: "note" }, slot === "Weapon 2" ? "Con el arma que llevas no puedes poner nada en la otra mano." : "No hay nada que puedas poner aquí."));
+    return el("div", { class: "editor" }, el("h2", {}, label), el("p", { class: "note" }, slot === "Weapon 2" ? t("Con el arma que llevas no puedes poner nada en la otra mano.") : t("No hay nada que puedas poner aquí.")));
   }
   const pick = options.pick ?? {};
   const magic = /^(Flask|Charm)/.test(slot);
@@ -69,68 +74,68 @@ export async function itemEditor({ slot, label, load, apply, close }) {
     draw();
   }
 
-  const drop = (from, x) => el("button", { type: "button", class: "x", "aria-label": "Quitar", title: "Quitar", onclick: () => { from.splice(from.indexOf(x), 1); draw(); } }, "×");
+  const drop = (from, x) => el("button", { type: "button", class: "x", "aria-label": t("Quitar"), title: t("Quitar"), onclick: () => { from.splice(from.indexOf(x), 1); draw(); } }, "×");
 
   function modRow(m) {
-    if (!m.family) return el("li", {}, el("p", {}, m.text), drop(mods, m));
+    if (!m.family) return el("li", {}, el("p", {}, game.line(m.text)), drop(mods, m));
     const text = el("p", {});
-    const show = () => { text.textContent = m.family.tiers[m.tier].ranges.map((r) => rollLine(r, m.roll)).join(" / "); };
+    const show = () => { text.textContent = game.lines(m.family.tiers[m.tier].ranges.map((r) => rollLine(r, m.roll))).join(" / "); };
     show();
     const { tiers } = m.family;
     return el("li", {}, text, drop(mods, m),
       el("div", { class: "tune" },
-        tiers.length > 1 ? el("select", { "aria-label": "Nivel del mod", onchange: (e) => { m.tier = Number(e.target.value); draw(); } },
-          tiers.map((t, i) => el("option", { value: i, selected: i === m.tier }, `T${i + 1}: ${t.ranges.join(" / ")}`))) : null,
-        hasRange(tiers[m.tier]) ? el("input", { type: "range", min: 0, max: 100, value: Math.round(m.roll * 100), "aria-label": "Valor", oninput: (e) => { m.roll = Number(e.target.value) / 100; show(); } }) : null));
+        tiers.length > 1 ? el("select", { "aria-label": t("Nivel del mod"), onchange: (e) => { m.tier = Number(e.target.value); draw(); } },
+          tiers.map((tier, i) => el("option", { value: i, selected: i === m.tier, "data-alt": game.otherLines(tier.ranges) }, `T${i + 1}: ${game.lines(tier.ranges).join(" / ")}`))) : null,
+        hasRange(tiers[m.tier]) ? el("input", { type: "range", min: 0, max: 100, value: Math.round(m.roll * 100), "aria-label": t("Valor"), oninput: (e) => { m.roll = Number(e.target.value) / 100; show(); } }) : null));
   }
 
   function rare() {
     const byType = options.bases.reduce((m, b) => m.set(b.type, [...(m.get(b.type) ?? []), b]), new Map());
-    const option = (b) => el("option", { value: b.id, "data-art": itemArt(b.name)?.src, selected: b.id === options.base }, `${b.name}${b.level ? `, nivel ${b.level}` : ""}`);
+    const option = (b) => el("option", { value: b.id, "data-art": itemArt(b.name)?.src, "data-alt": game.otherName("item", b.name), selected: b.id === options.base }, `${game.name("item", b.name)}${b.level ? `, ${t("nivel {0}", b.level)}` : ""}`);
     const base = options.bases.find((b) => b.id === options.base);
     const groups = new Set(mods.map((m) => m.family?.group));
-    const custom = el("input", { type: "text", placeholder: "+50 to maximum Life", "aria-label": "Mod en inglés, como sale en el juego" });
-    const addCustom = () => { if (custom.value.trim()) { mods.push({ text: custom.value.trim() }); draw(); } };
+    const custom = el("input", { type: "text", placeholder: game.line("+50 to maximum Life"), "aria-label": t("Mod, como sale en el juego") });
+    const addCustom = () => { if (custom.value.trim()) { mods.push({ text: game.toEnglish(custom.value.trim()) }); draw(); } };
     custom.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } });
     const emptySockets = options.sockets - runes.length;
     return [
-      el("label", {}, "Base", el("select", { onchange: (e) => changeBase(e.target.value) }, byType.size > 1 ? [...byType].map(([t, l]) => el("optgroup", { label: t }, l.map(option))) : options.bases.map(option))),
-      base?.implicit ? el("p", { class: "note" }, base.implicit) : null,
-      el("h3", {}, "Mods"),
+      el("label", {}, t("Base"), el("select", { onchange: (e) => changeBase(e.target.value) }, byType.size > 1 ? [...byType].map(([type, l]) => el("optgroup", { label: t(TYPES[type] ?? type) }, l.map(option))) : options.bases.map(option))),
+      base?.implicit ? el("p", { class: "note" }, game.lines(base.implicit.split("\n")).join(". ")) : null,
+      el("h3", {}, t("Mods")),
       el("ul", { class: "mods" }, mods.map(modRow)),
       Object.entries(KIND).map(([type, name]) => {
         const free = options.limit - mods.filter((m) => m.family?.type === type).length;
-        const items = list(options.mods).filter((f) => f.type === type && !groups.has(f.group)).map((f) => ({ value: f, text: f.tiers[0].ranges.join(" / ") }));
-        return free > 0 && items.length ? picker(`Añadir ${name}, ${free === 1 ? "queda 1" : `quedan ${free}`}`, items, (family) => { mods.push({ family, tier: 0, roll: options.roll }); draw(); }) : null;
+        const items = list(options.mods).filter((f) => f.type === type && !groups.has(f.group)).map((f) => ({ value: f, text: game.lines(f.tiers[0].ranges).join(" / "), alt: game.otherLines(f.tiers[0].ranges) }));
+        return free > 0 && items.length ? picker(tn(free, `Añadir ${name}, queda {0}`, `Añadir ${name}, quedan {0}`), items, (family) => { mods.push({ family, tier: 0, roll: options.roll }); draw(); }) : null;
       }),
-      el("details", { class: "picker" }, el("summary", {}, "Escribir un mod a mano"), el("p", { class: "note" }, "Para esencias, corrupciones o lo que no esté en la lista. En inglés, como sale en el juego."), el("div", { class: "own" }, custom, el("button", { type: "button", onclick: addCustom }, "Añadir"))),
-      options.sockets && list(options.runes).length ? [el("h3", {}, "Runas"),
-        el("ul", { class: "mods" }, runes.map((name, i) => { const r = options.runes.find((x) => x.name === name); return el("li", {}, el("p", {}, r?.text ?? name, el("small", {}, name)), el("button", { type: "button", class: "x", "aria-label": "Quitar", title: "Quitar", onclick: () => { runes.splice(i, 1); draw(); } }, "×")); })),
-        emptySockets > 0 ? picker("Añadir runa", options.runes.map((r) => ({ value: r.name, text: r.name, note: r.text, art: itemArt(r.name) })), (name) => { runes.push(name); draw(); }) : null] : null,
-      list(options.anoints).length ? [el("h3", {}, "Unción"),
-        anoint ? el("ul", { class: "mods" }, el("li", {}, el("p", {}, anoint, el("small", {}, list(options.anoints.find((a) => a.name === anoint)?.stats).join(". "))), el("button", { type: "button", class: "x", "aria-label": "Quitar", title: "Quitar", onclick: () => { anoint = null; draw(); } }, "×"))) : null,
-        picker(anoint ? "Cambiar unción" : "Añadir unción", options.anoints.map((a) => ({ value: a.name, text: a.name, note: list(a.stats).join(". ") })), (name) => { anoint = name; draw(); })] : null,
+      el("details", { class: "picker" }, el("summary", {}, t("Escribir un mod a mano")), el("p", { class: "note" }, t("Para esencias, corrupciones o lo que no esté en la lista. En español o en inglés, como sale en el juego.")), el("div", { class: "own" }, custom, el("button", { type: "button", onclick: addCustom }, t("Añadir")))),
+      options.sockets && list(options.runes).length ? [el("h3", {}, t("Runas")),
+        el("ul", { class: "mods" }, runes.map((name, i) => { const r = options.runes.find((x) => x.name === name); return el("li", {}, el("p", {}, r ? game.line(r.text) : game.name("item", name), el("small", {}, game.name("item", name))), el("button", { type: "button", class: "x", "aria-label": t("Quitar"), title: t("Quitar"), onclick: () => { runes.splice(i, 1); draw(); } }, "×")); })),
+        emptySockets > 0 ? picker(t("Añadir runa"), options.runes.map((r) => ({ value: r.name, text: game.name("item", r.name), note: game.line(r.text), alt: `${game.otherName("item", r.name)} ${game.otherLines([r.text])}`, art: itemArt(r.name) })), (name) => { runes.push(name); draw(); }) : null] : null,
+      list(options.anoints).length ? [el("h3", {}, t("Unción")),
+        anoint ? el("ul", { class: "mods" }, el("li", {}, el("p", {}, game.name("node", anoint), el("small", {}, game.lines(list(options.anoints.find((a) => a.name === anoint)?.stats)).join(". "))), el("button", { type: "button", class: "x", "aria-label": t("Quitar"), title: t("Quitar"), onclick: () => { anoint = null; draw(); } }, "×"))) : null,
+        picker(anoint ? t("Cambiar unción") : t("Añadir unción"), options.anoints.map((a) => ({ value: a.name, text: game.name("node", a.name), note: game.lines(list(a.stats)).join(". "), alt: `${game.otherName("node", a.name)} ${game.otherLines(list(a.stats))}` })), (name) => { anoint = name; draw(); })] : null,
     ];
   }
 
-  const uniques = () => [picker("Únicos", options.uniques.map((u) => ({ value: u.id, on: u.id === unique, text: u.name, note: `${u.base}. ${list(u.mods).join(". ")}`, art: itemArt(u.base, u.name) })), (id) => { unique = id; draw(); }, true)];
+  const uniques = () => [picker(t("Únicos"), options.uniques.map((u) => ({ value: u.id, on: u.id === unique, text: game.name("unique", u.name), note: `${game.name("item", u.base)}. ${game.lines(list(u.mods)).join(". ")}`, alt: `${game.otherName("unique", u.name)} ${game.otherName("item", u.base)} ${game.otherLines(list(u.mods))}`, art: itemArt(u.base, u.name) })), (id) => { unique = id; draw(); }, true)];
 
   async function send(op, button) {
     for (const b of root.querySelectorAll("button, input, select")) b.disabled = true;
-    button.textContent = "Calculando";
+    button.textContent = t("Calculando");
     if (!(await apply(op))) draw();
   }
 
   function draw() {
-    const kinds = [list(options.bases).length && [false, magic ? "Mágico" : slot.startsWith("Jewel") ? "Joya rara" : "Raro"], list(options.uniques).length && [true, "Único"]].filter(Boolean);
+    const kinds = [list(options.bases).length && [false, magic ? t("Mágico") : slot.startsWith("Jewel") ? t("Joya rara") : t("Raro")], list(options.uniques).length && [true, t("Único")]].filter(Boolean);
     const scroll = root.parentElement?.scrollTop;
-    const auto = el("button", { type: "button", onclick: () => send({ op: "craft", slot, base: options.base }, auto) }, "Elegir mods por mí");
-    const ok = el("button", { type: "submit", class: "primary", disabled: asUnique && !unique }, "Equipar");
+    const auto = el("button", { type: "button", onclick: () => send({ op: "craft", slot, base: options.base }, auto) }, t("Elegir mods por mí"));
+    const ok = el("button", { type: "submit", class: "primary", disabled: asUnique && !unique }, t("Equipar"));
     root.replaceChildren(...[
       el("h2", {}, label),
-      kinds.length > 1 ? el("div", { class: "seg" }, kinds.map(([v, t]) => el("button", { type: "button", "aria-pressed": String(v === asUnique), onclick: () => { asUnique = v; draw(); } }, t))) : null,
+      kinds.length > 1 ? el("div", { class: "seg" }, kinds.map(([v, text]) => el("button", { type: "button", "aria-pressed": String(v === asUnique), onclick: () => { asUnique = v; draw(); } }, text))) : null,
       asUnique ? uniques() : rare(),
-      el("div", { class: "actions" }, ok, asUnique || magic ? null : auto, el("button", { type: "button", class: "link", onclick: close }, "Cancelar")),
+      el("div", { class: "actions" }, ok, asUnique || magic ? null : auto, el("button", { type: "button", class: "link", onclick: close }, t("Cancelar"))),
     ].flat(3).filter(Boolean));
     if (scroll) root.parentElement.scrollTop = scroll;
   }

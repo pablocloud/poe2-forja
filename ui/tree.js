@@ -1,10 +1,12 @@
 // Dibuja el árbol de pasivas en un canvas con los iconos del juego: zoom, arrastre e información al pasar el ratón.
+import * as game from "./game.js";
+import { t } from "./i18n.js";
 import { ascArt } from "./art.js";
 
 // Diámetro del marco y del icono de cada nodo, en unidades del árbol (los mismos que usa Path of Building)
 const SIZE = { Normal: [108, 74], Notable: [160, 108], Keystone: [240, 164], Socket: [152, 110], AscendClassStart: [100, 0], AscSmall: [160, 74], AscLarge: [200, 108] };
 const sizeOf = (n) => SIZE[n.type === "AscendClassStart" ? n.type : n.asc ? (n.type === "Normal" ? "AscSmall" : "AscLarge") : n.type] ?? SIZE.Normal;
-const KIND = { Normal: "Pasiva", Notable: "Notable", Keystone: "Piedra angular", Socket: "Hueco de joya" };
+const KIND = { Normal: "Pasiva", Notable: "Notable", Keystone: "Piedra angular", Socket: "Engarce de joya" };
 const GOLD = "#e9c46f";
 
 const load = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
@@ -322,10 +324,10 @@ export class TreeView {
     const add = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
     this.tip.className = `tip ${best.type === "Normal" ? "" : "big"}`;
     this.tip.replaceChildren(
-      add("b", "", own?.name || best.name),
-      add("small", "", [best.asc ? "Ascendencia" : KIND[best.type], !own && "fuera de la build"].filter(Boolean).join(", ")),
-      ...(jewel ? [add("div", "", `Joya: ${jewel.name}`)] : []),
-      ...(own?.stats ?? best.stats).map((s) => add("div", "", s)),
+      add("b", "", game.name("node", own?.name || best.name)),
+      add("small", "", [best.asc ? t("Ascendencia") : KIND[best.type] && t(KIND[best.type]), !own && t("fuera de la build")].filter(Boolean).join(", ")),
+      ...(jewel ? [add("div", "", t("Joya: {0}", jewel.name))] : []),
+      ...game.lines(own?.stats ?? best.stats).map((s) => add("div", "", s)),
       ...(this.preview?.id === best.id ? this.preview.lines.map((l) => add("div", "effect", l)) : []));
     const box = this.canvas.getBoundingClientRect();
     this.tip.style.left = Math.min(px + 16, box.width - this.tip.offsetWidth - 8) + "px";

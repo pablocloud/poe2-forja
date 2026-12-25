@@ -34,12 +34,13 @@ textarea::placeholder { color: #8b7d67; }
 .reqs label { display: grid; font-size: 12.5px; color: var(--dim); gap: 2px; }
 .reqs select, .reqs input[type=number] { font-size: 14px; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; max-width: 190px; height: 32px; }
 select { appearance: none; -webkit-appearance: none; }
-.reqs select { padding: 0 28px 0 10px; line-height: 30px; background: var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a99b84' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center; max-width: 158px; }
-.reqs label:first-child select { max-width: 196px; }
+.reqs select { padding: 0 28px 0 10px; line-height: 30px; background: var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a99b84' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center; max-width: 146px; text-overflow: ellipsis; }
+.reqs label:first-child select { max-width: 184px; }
 .reqs .set { border-color: var(--gold); }
 .reqs input[type=number] { width: 60px; }
 .reqs .check { display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--text); height: 32px; }
 input[type=checkbox], input[type=range] { accent-color: var(--gold); }
+footer select { margin-left: 6px; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 26px 2px 8px; background: var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a99b84' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center; }
 /* Lista con buscador que abren los desplegables */
 .choices-box { position: fixed; z-index: 20; display: flex; flex-direction: column; max-width: min(460px, calc(100vw - 16px)); padding: 8px; background: #0f0c09; border: 1px solid var(--gold); border-radius: 5px; box-shadow: 0 14px 40px #000c; color: var(--text); font-size: 14.5px; }
 .choices-box input { flex: none; }

@@ -29,7 +29,7 @@ pub struct Engine {
 /// Windows even when the install folder has non-ASCII characters.
 fn enter(engine_dir: &Path) -> Result<(), String> {
     let src = engine_dir.join("pob").join("src");
-    std::env::set_current_dir(&src).map_err(|e| format!("No se encuentra el motor en {}: {e}", src.display()))
+    std::env::set_current_dir(&src).map_err(|e| format!("No se encuentra el motor: {} ({e})", src.display()))
 }
 
 fn boot(engine_dir: &Path, progress: Progress) -> Result<Lua, String> {

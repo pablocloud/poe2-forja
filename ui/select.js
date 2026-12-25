@@ -1,14 +1,15 @@
 // Pone un buscador a todos los desplegables (<select>) con más de 3 opciones, también a los que se creen después.
 // El <select> sigue siendo el que guarda el valor y avisa con "change"; aquí solo se cambia la lista que se abre.
 import { el, plain } from "./dom.js";
+import { t } from "./i18n.js";
 
 const MIN = 3;
 let open = null; // { select, box }
 
-/** Opciones cuyo texto (o el de su grupo) contiene todas las palabras escritas, sin mirar tildes ni mayúsculas. */
+/** Opciones cuyo texto (en cualquiera de los dos idiomas, o el de su grupo) contiene todas las palabras escritas, sin mirar tildes ni mayúsculas. */
 export function matches(items, query) {
   const words = plain(query).split(/\s+/).filter(Boolean);
-  return items.filter((i) => { const t = plain(`${i.text} ${i.group ?? ""}`); return words.every((w) => t.includes(w)); });
+  return items.filter((i) => { const text = plain(`${i.text} ${i.alt ?? ""} ${i.group ?? ""}`); return words.every((w) => text.includes(w)); });
 }
 
 function close(refocus) {
@@ -32,10 +33,10 @@ function place(select, box) {
 
 function show(select, typed = "") {
   close();
-  const items = [...select.options].filter((o) => !o.disabled).map((o) => ({ option: o, text: o.text.trim(), group: o.parentElement.label, art: o.dataset.art }));
+  const items = [...select.options].filter((o) => !o.disabled).map((o) => ({ option: o, text: o.text.trim(), group: o.parentElement.label, art: o.dataset.art, alt: o.dataset.alt }));
   const label = select.getAttribute("aria-label") ?? select.closest("label")?.firstChild?.textContent ?? "";
   const results = el("ul", { role: "listbox", id: "choices", "aria-label": label });
-  const search = el("input", { type: "search", placeholder: "Buscar", value: typed, role: "combobox", "aria-label": `Buscar: ${label}`, "aria-expanded": "true", "aria-controls": "choices", "aria-autocomplete": "list", autocomplete: "off", spellcheck: "false" });
+  const search = el("input", { type: "search", placeholder: t("Buscar"), value: typed, role: "combobox", "aria-label": t("Buscar: {0}", label), "aria-expanded": "true", "aria-controls": "choices", "aria-autocomplete": "list", autocomplete: "off", spellcheck: "false" });
   const box = el("div", { class: "choices-box" }, search, results);
   let rows = [], at = 0;
 
@@ -66,7 +67,7 @@ function show(select, typed = "") {
       nodes.push(node);
       return { ...item, node };
     });
-    results.replaceChildren(...(nodes.length ? nodes : [el("li", { class: "none", role: "presentation" }, "Nada con ese texto")]));
+    results.replaceChildren(...(nodes.length ? nodes : [el("li", { class: "none", role: "presentation" }, t("Nada con ese texto"))]));
     mark(search.value ? 0 : rows.findIndex((r) => r.option.selected));
   };
 

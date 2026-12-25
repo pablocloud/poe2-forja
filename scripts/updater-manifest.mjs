@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { CHANGES } from '../ui/changelog.js';
 
 const [dir, version, baseUrl, notesFile] = process.argv.slice(2);
 if (!dir || !version || !baseUrl) {
@@ -45,9 +46,15 @@ if (!Object.keys(platforms).length) {
   process.exit(1);
 }
 
+// Notas que enseña la app al avisar: las novedades de ui/changelog.js en español («- texto») y en inglés («en: texto»,
+// que las versiones anteriores a la 1.2.0 no miran). Si la versión no las tiene, las del archivo de notas.
+const news = CHANGES.find((c) => c.version === version);
+const text = (entries, mark) => entries.map(([title, what]) => `${mark}${title}. ${what}`);
+const notes = news ? [...text(news.news, '- '), '', ...text(news.en, 'en: ')].join('\n') : notesFile ? fs.readFileSync(notesFile, 'utf8').trim() : '';
+
 const manifest = {
   version,
-  notes: notesFile ? fs.readFileSync(notesFile, 'utf8').trim() : '',
+  notes,
   pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
   platforms,
 };

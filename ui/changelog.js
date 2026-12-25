@@ -1,10 +1,25 @@
 // Lo más importante de cada versión. La app lo enseña una vez al reabrirse tras actualizarse.
+// `news` va en español y `en` en inglés, con las mismas entradas y en el mismo orden.
 // `npm version` no deja publicar una versión sin su entrada: ponla la primera, pensando en quien usa la app.
 export const CHANGES = [
+  {
+    version: "1.2.0",
+    news: [
+      ["En español y en inglés", "Elige el idioma abajo a la derecha. Cambia toda la app, también los nombres de habilidades, objetos y pasivas y sus efectos, con los textos del juego."],
+      ["Busca en cualquiera de los dos idiomas", "Con la app en español, «poisonburst» encuentra la Flecha de estallido venenoso. También puedes pedir la build en inglés."],
+    ],
+    en: [
+      ["In English and Spanish", "Pick the language at the bottom right. It changes the whole app, including the names and effects of skills, items and passives, using the game's own text."],
+      ["Search in either language", "Every search box finds things by their English or Spanish name. You can also ask for your build in either one."],
+    ],
+  },
   {
     version: "1.1.0",
     news: [
       ["Buscador en los desplegables", "En las listas con más de 3 opciones puedes escribir para encontrar lo que quieres: skill, ascendencia, arma, base de una pieza y demás."],
+    ],
+    en: [
+      ["Search in the drop-down lists", "In lists with more than 3 options you can type to find what you want: skill, ascendancy, weapon, item base and so on."],
     ],
   },
   {
@@ -15,6 +30,12 @@ export const CHANGES = [
       ["Guarda tus builds en carpetas", "Están en «Mis builds». Puedes crear carpetas dentro de otras, renombrarlas y moverlo todo."],
       ["Deshacer y rehacer", "Cada cambio se puede deshacer, y lo que no guardes sigue ahí al volver a abrir la app."],
     ],
+    en: [
+      ["Edit the tree", "Press “Edit passives” and take or remove the ones you want. Before you click, you see how many points it costs and how much damage and toughness change."],
+      ["Edit your gear", "Change the base, the mods and their values, the runes and the anoint, or put on a unique. You can also let the app pick the mods of an item."],
+      ["Save your builds in folders", "They are in “My builds”. You can create folders inside other folders, rename them and move everything around."],
+      ["Undo and redo", "Every change can be undone, and anything you don't save is still there when you open the app again."],
+    ],
   },
   {
     version: "0.2.0",
@@ -24,14 +45,20 @@ export const CHANGES = [
       ["Skills con sus supports enganchados", "Pulsa cualquier gema para leer lo que hace."],
       ["La app se actualiza sola", "Te avisa cuando hay una versión nueva y la instala si quieres."],
     ],
+    en: [
+      ["Tree with the game's icons", "Every passive has its icon and frame, and your ascendancy is shown in the middle."],
+      ["Gear laid out like your inventory", "Every item is in its slot. Click one to see which mods to look for."],
+      ["Skills with their supports linked", "Click any gem to read what it does."],
+      ["The app updates itself", "It tells you when there is a new version and installs it if you want."],
+    ],
   },
 ];
 
 const parts = (v) => v.split(".").map(Number);
 export const newer = (a, b) => { const [x, y] = [parts(a), parts(b)]; const i = x.findIndex((n, k) => n !== y[k]); return i >= 0 && x[i] > y[i]; };
 
-/** Novedades desde la versión `from` (sin ella, las de la última versión). */
-export function newsFor(version, from) {
+/** Novedades desde la versión `from` (sin ella, las de la última versión), en el idioma `lang`. */
+export function newsFor(version, from, lang = "es") {
   const list = CHANGES.filter((c) => !newer(c.version, version));
-  return (from ? list.filter((c) => newer(c.version, from)) : list.slice(0, 1)).flatMap((c) => c.news).slice(0, 6);
+  return (from ? list.filter((c) => newer(c.version, from)) : list.slice(0, 1)).flatMap((c) => (lang === "en" ? c.en : c.news)).slice(0, 6);
 }

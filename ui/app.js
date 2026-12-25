@@ -4,18 +4,26 @@ import { ascArt, emotionArt, gemArt, itemArt, loadArt, passiveStyle } from "./ar
 import { $, confirmBox, el, list, picture, plain } from "./dom.js";
 import { itemEditor } from "./edit.js";
 import { movedPath, nameOf, saveAs, saveOver, setupLibrary } from "./library.js";
+import * as game from "./game.js";
+import { LANGUAGES, language, loadGameTexts, other, setLanguage, t, terr, tn, translatePage } from "./i18n.js";
 import { setupSelects } from "./select.js";
-import { startUpdates } from "./updates.js";
+import { refreshUpdateTexts, startUpdates } from "./updates.js";
 
 const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
 
 const SLOT = { "Weapon 1": "Arma", "Weapon 2": "Mano izquierda", "Body Armour": "Pecho", Helmet: "Casco", Gloves: "Guantes", Boots: "Botas", Amulet: "Amuleto", "Ring 1": "Anillo 1", "Ring 2": "Anillo 2", Belt: "Cinturón" };
 const STEPS = {
-  start: () => "Preparando el personaje", skill: (d) => `Probando skills: ${d}`, supports: (d) => `Eligiendo supports para ${d}`,
-  gear: (d) => `Diseñando equipo: ${(SLOT[d] || d).toLowerCase()}`, tree: (d) => `Trazando el árbol: ${d} puntos`, prune: () => "Moviendo los puntos que menos aportan",
-  jewels: () => "Colocando joyas", finish: () => "Últimos retoques", done: () => "Lista",
+  start: () => t("Preparando el personaje"), skill: (d) => t("Probando habilidades: {0}", gemName(d)), supports: (d) => t("Eligiendo asistencias para {0}", gemName(d)),
+  gear: (d) => t("Diseñando equipo: {0}", t(SLOT[d] ?? d).toLowerCase()), tree: (d) => t("Trazando el árbol: {0} puntos", d), prune: () => t("Moviendo los puntos que menos aportan"),
+  jewels: () => t("Colocando joyas"), finish: () => t("Últimos retoques"), done: () => t("Lista"),
 };
+const gemName = (en) => game.name(["gem", "skill"], en);
+const nodeName = (en) => game.name("node", en);
+const itemName = (g) => (g.unique ? game.name("unique", g.unique) : game.name("item", g.base));
+const className = (en) => game.name("class", en);
+const title = (b) => t("{0} con {1}", className(b.ascendancy), gemName(b.skills[0].gems[0].name));
+
 const EXAMPLES = [
   ["Una pathfinder con veneno que se juegue con una sola skill", "Pathfinder"],
   ["Monje de frío con bastón de combate, para empezar la liga con poco presupuesto", "Invoker"],
@@ -25,9 +33,9 @@ const EXAMPLES = [
 
 const fmt = (n) => {
   if (n === undefined || n === null) return "–";
-  if (n >= 1e6) return (n / 1e6).toLocaleString("es", { maximumFractionDigits: 2 }) + " M";
-  if (n >= 1e4) return Math.round(n / 1e3).toLocaleString("es") + " k";
-  return Math.round(n).toLocaleString("es");
+  if (n >= 1e6) return (n / 1e6).toLocaleString(language(), { maximumFractionDigits: 2 }) + " M";
+  if (n >= 1e4) return Math.round(n / 1e3).toLocaleString(language()) + " k";
+  return Math.round(n).toLocaleString(language());
 };
 
 let catalog, request, build, view, busy = false, touched = {};
@@ -40,7 +48,7 @@ let slotOpen = null;        // hueco del equipo que se está viendo
 // ---------------------------------------------------------------- requisitos
 
 function options(list, value, empty) {
-  return [empty !== undefined ? el("option", { value: "" }, empty) : null, ...list.map(([v, t, art]) => el("option", { value: v, "data-art": art, selected: String(v) === String(value ?? "") }, t))];
+  return [empty !== undefined ? el("option", { value: "" }, empty) : null, ...list.map(([v, text, art, alt]) => el("option", { value: v, "data-art": art, "data-alt": alt, selected: String(v) === String(value ?? "") }, text))];
 }
 
 function renderReqs() {
@@ -53,22 +61,24 @@ function renderReqs() {
     update();
   };
   const field = (label, key, list, empty, map) => el("label", {}, label, el("select", { onchange: change(key, map), class: request[key] && empty !== undefined ? "set" : "" }, options(list, request[key], empty)));
-  const asc = [...catalog.ascendancies].sort((a, b) => a.class.localeCompare(b.class)).map((a) => [a.name, `${a.name} (${a.class})`, ascArt(a.name)]);
+  const asc = [...catalog.ascendancies].map((a) => [a.name, `${className(a.name)} (${className(a.class)})`, ascArt(a.name), `${game.otherName("class", a.name)} ${game.otherName("class", a.class)}`, className(a.class)]).sort((a, b) => a[4].localeCompare(b[4]) || a[1].localeCompare(b[1]));
+  const skills = catalog.skills.map((s) => [s.name, gemName(s.name), gemArt(s.name)?.src, game.otherName(["gem", "skill"], s.name)]).sort((a, b) => a[1].localeCompare(b[1]));
+  const labels = (group) => Object.entries(LABELS[group]).map(([k, text]) => [k, t(text), null, other(text)]);
   $("reqs").replaceChildren(
-    field("Ascendencia", "ascendancy", asc, request.class ? `La mejor de ${request.class}` : "Elige por mí"),
-    field("Daño", "theme", Object.entries(LABELS.theme), "Elige por mí"),
-    field("Skill", "skill", catalog.skills.map((s) => [s.name, s.name, gemArt(s.name)?.src]), "Elige por mí"),
-    field("Arma", "weapon", Object.entries(LABELS.weapon), "Elige por mí"),
-    field("Enfoque", "focus", Object.entries(LABELS.focus)),
-    field("Presupuesto", "budget", Object.entries(LABELS.budget), undefined, Number),
-    el("label", {}, "Nivel", el("input", { type: "number", min: 10, max: 100, value: request.level, onchange: change("level", (v) => Math.min(100, Math.max(10, Number(v) || 90))) })),
-    el("label", { class: "check" }, el("input", { type: "checkbox", checked: request.oneSkill, onchange: change("oneSkill", Boolean) }), "Una sola skill"),
-    el("label", { class: "check" }, el("input", { type: "checkbox", checked: request.uniques, onchange: change("uniques", Boolean) }), "Usar únicos"),
+    field(t("Ascendencia"), "ascendancy", asc, request.class ? t("La mejor de {0}", className(request.class)) : t("Elige por mí")),
+    field(t("Daño"), "theme", labels("theme"), t("Elige por mí")),
+    field(t("Habilidad"), "skill", skills, t("Elige por mí")),
+    field(t("Arma"), "weapon", labels("weapon"), t("Elige por mí")),
+    field(t("Enfoque"), "focus", labels("focus")),
+    field(t("Presupuesto"), "budget", labels("budget"), undefined, Number),
+    el("label", {}, t("Nivel"), el("input", { type: "number", min: 10, max: 100, value: request.level, onchange: change("level", (v) => Math.min(100, Math.max(10, Number(v) || 90))) })),
+    el("label", { class: "check" }, el("input", { type: "checkbox", checked: request.oneSkill, onchange: change("oneSkill", Boolean) }), t("Un solo botón")),
+    el("label", { class: "check" }, el("input", { type: "checkbox", checked: request.uniques, onchange: change("uniques", Boolean) }), t("Usar únicos")),
   );
 }
 
 function update() {
-  request = { ...parseRequest($("prompt").value, catalog), ...touched };
+  request = { ...parseRequest($("prompt").value, catalog, game.spanishNames("gem")), ...touched };
   renderReqs();
   $("go").disabled = busy;
 }
@@ -83,11 +93,11 @@ async function generate(extra = {}) {
   $("empty").hidden = $("error").hidden = $("result").hidden = true;
   $("progress").hidden = false;
   $("bar").style.width = "0";
-  $("step").textContent = "Arrancando el motor de cálculo";
+  $("step").textContent = t("Arrancando el motor de cálculo");
   try {
     const clean = Object.fromEntries(Object.entries({ ...request, ...extra, text: $("prompt").value.trim() }).filter(([, v]) => v !== null && v !== ""));
     const r = JSON.parse(await invoke("generate", { request: JSON.stringify(clean) }));
-    if (r.error) throw new Error(r.error === "NO_SKILL" ? "No hay ninguna skill que cumpla a la vez la clase, el arma y el daño que pides. Quita alguno de esos requisitos." : r.error);
+    if (r.error) throw new Error(r.error === "NO_SKILL" ? t("No hay ninguna habilidad que cumpla a la vez la clase, el arma y el daño que pides. Quita alguno de esos requisitos.") : r.error);
     live = r;
     start(r, null);
   } catch (e) {
@@ -132,23 +142,23 @@ function render() {
   $("result").hidden = false;
   document.body.classList.add("built");
   $("portrait").src = ascArt(build.ascendancy);
-  const s = build.stats, main = build.skills[0].gems[0];
-  const what = `${build.ascendancy} con ${main.name}`;
+  const s = build.stats;
+  const what = title(build);
   $("name").textContent = path ? nameOf(path) : what;
-  const t = LABELS.theme[build.request.theme];
-  $("sub").textContent = [path && what, build.class, `nivel ${build.level}`, t && `daño: ${t.toLowerCase()}`, `presupuesto: ${LABELS.budget[build.request.budget].toLowerCase()}`].filter(Boolean).join(", ");
+  const theme = LABELS.theme[build.request.theme];
+  $("sub").textContent = [path && what, className(build.class), t("nivel {0}", build.level), theme && t("daño: {0}", t(theme).toLowerCase()), t("presupuesto: {0}", t(LABELS.budget[build.request.budget]).toLowerCase())].filter(Boolean).join(", ");
   const { total, dot } = damage(build);
   const stat = (k, v, title) => el("div", { title }, el("dt", {}, k), el("dd", {}, v));
   const res = (c, v) => el("b", { class: c }, `${Math.round(v ?? 0)}% `);
   $("stats").replaceChildren(
-    s.MinionDPS ? stat("DPS de esbirros", fmt(s.MinionDPS)) : stat("DPS contra jefe", fmt(total), "Calculado con el motor de Path of Building contra un jefe normal"),
-    ...(dot > 0 && !s.MinionDPS ? [stat("de ello, daño en el tiempo", fmt(dot))] : []),
-    stat("Vida", fmt(s.Life)),
-    ...(s.EnergyShield > 50 ? [stat("Escudo de energía", fmt(s.EnergyShield))] : []),
-    stat("Vida efectiva", fmt(s.TotalEHP), "Daño medio que aguantas contando evasión, armadura y resistencias"),
-    el("div", {}, el("dt", {}, "Fuego, frío, rayo, caos"), el("dd", { class: "res" }, res("f", s.FireResist), res("c", s.ColdResist), res("l", s.LightningResist), res("x", s.ChaosResist))),
+    s.MinionDPS ? stat(t("DPS de esbirros"), fmt(s.MinionDPS)) : stat(t("DPS contra jefe"), fmt(total), t("Calculado con el motor de Path of Building contra un jefe normal")),
+    ...(dot > 0 && !s.MinionDPS ? [stat(t("de ello, daño en el tiempo"), fmt(dot))] : []),
+    stat(t("Vida"), fmt(s.Life)),
+    ...(s.EnergyShield > 50 ? [stat(t("Escudo de energía"), fmt(s.EnergyShield))] : []),
+    stat(t("Vida efectiva"), fmt(s.TotalEHP), t("Daño medio que aguantas contando evasión, armadura y resistencias")),
+    el("div", {}, el("dt", {}, t("Fuego, hielo, rayo, caos")), el("dd", { class: "res" }, res("f", s.FireResist), res("c", s.ColdResist), res("l", s.LightningResist), res("x", s.ChaosResist))),
   );
-  view.setBuild(build.tree, build.ascendancy, build.gear.filter((g) => g.node && !g.empty).map((g) => [g.node, { src: itemArt(g.base, g.unique)?.src, name: g.unique ?? g.base }]));
+  view.setBuild(build.tree, build.ascendancy, build.gear.filter((g) => g.node && !g.empty).map((g) => [g.node, { src: itemArt(g.base, g.unique)?.src, name: itemName(g) }]));
   $("lvl").max = build.level;
   $("lvl").value = build.level;
   renderPassives();
@@ -163,10 +173,10 @@ function renderState() {
   $("nodeMenu").hidden = true;
   $("undo").disabled = busy || !undo.length;
   $("redo").disabled = busy || !redo.length;
-  $("undo").title = undo.length ? `Deshacer: ${undo.at(-1).label}` : "";
-  $("redo").title = redo.length ? `Rehacer: ${redo.at(-1).label}` : "";
+  $("undo").title = undo.length ? t("Deshacer: {0}", undo.at(-1).label) : "";
+  $("redo").title = redo.length ? t("Rehacer: {0}", redo.at(-1).label) : "";
   $("save").disabled = Boolean(path) && build === clean;
-  $("save").textContent = path && build === clean ? "Guardada" : "Guardar";
+  $("save").textContent = path && build === clean ? t("Guardada") : t("Guardar");
   $("saveAs").hidden = !path;
 }
 
@@ -177,7 +187,7 @@ const dirty = () => Boolean(build) && build !== clean;
 
 /** Con cambios sin guardar, pregunta antes de perderlos. */
 async function canLeave() {
-  return !dirty() || confirmBox("Tienes cambios sin guardar", `Si sigues, pierdes los cambios de «${$("name").textContent}».`, "Seguir sin guardar");
+  return !dirty() || confirmBox(t("Tienes cambios sin guardar"), t("Si sigues, pierdes los cambios de «{0}».", $("name").textContent), t("Seguir sin guardar"));
 }
 
 /** Pregunta algo al motor sobre la build que se ve, abriéndola antes si hace falta. */
@@ -198,11 +208,11 @@ function notice(text, bad = false) {
   $("change").classList.toggle("bad", bad);
 }
 
-const percent = (r) => `${r >= 0 ? "+" : "−"}${Math.abs(r * 100).toLocaleString("es", { maximumFractionDigits: 1 })}%`;
+const percent = (r) => `${r >= 0 ? "+" : "−"}${Math.abs(r * 100).toLocaleString(language(), { maximumFractionDigits: 1 })}%`;
 function compare(a, b) {
   const one = (name, x, y) => (Math.abs(y - x) <= Math.abs(x) * 0.0005 ? null : `${name} ${fmt(x)} → ${fmt(y)}${x > 0 ? ` (${percent(y / x - 1)})` : ""}`);
   const points = b.tree.used + b.tree.ascUsed - a.tree.used - a.tree.ascUsed;
-  return [points && `${points > 0 ? "+" : "−"}${Math.abs(points)} ${Math.abs(points) === 1 ? "punto" : "puntos"}`, one("DPS", damage(a).total, damage(b).total), one("vida efectiva", a.stats.TotalEHP ?? 0, b.stats.TotalEHP ?? 0)].filter(Boolean).join(", ");
+  return [points && `${points > 0 ? "+" : "−"}${tn(Math.abs(points), "{0} punto", "{0} puntos")}`, one("DPS", damage(a).total, damage(b).total), one(t("vida efectiva"), a.stats.TotalEHP ?? 0, b.stats.TotalEHP ?? 0)].filter(Boolean).join(", ");
 }
 
 /** Hace un cambio en la build. Devuelve true si ha salido bien. */
@@ -217,13 +227,13 @@ async function edit(op, label) {
     undo.push({ build: before, label });
     redo = [];
     build = live = r;
-    notice(list(r.unknown).length ? `Path of Building no entiende «${r.unknown.join("», «")}»: queda en la pieza, pero no cambia los números.` : `${label}. ${compare(before, r) || "Sin cambios en los números"}.`);
+    notice(list(r.unknown).length ? t("Path of Building no entiende «{0}»: queda en la pieza, pero no cambia los números.", r.unknown.map(game.line).join("», «")) : `${label}. ${compare(before, r) || t("Sin cambios en los números")}.`);
     delete r.unknown;
     ok = true;
   } catch (e) {
     live = null; // el motor puede haberse quedado a medias
     const code = String(e.message ?? e);
-    notice(CODES[code] ?? `No se ha podido hacer el cambio: ${code.split("\n")[0]}`, true);
+    notice(CODES[code] ? t(CODES[code]) : t("No se ha podido hacer el cambio: {0}", terr(code)), true);
   }
   busy = false;
   document.body.classList.remove("working");
@@ -262,7 +272,7 @@ function restoreDraft() {
     clean = null; // sigue sin guardar
     keepDraft();
     renderState();
-    notice("Recuperada con los cambios que no guardaste.");
+    notice(t("Recuperada con los cambios que no guardaste."));
   } catch { localStorage.removeItem(DRAFT); }
 }
 
@@ -288,7 +298,7 @@ function saved(file, what) {
   clean = what;
   render();
   keepDraft();
-  notice(`Guardada${file.includes("/") ? ` en ${file.split("/").slice(0, -1).join(" / ")}` : ""}.`);
+  notice(file.includes("/") ? t("Guardada en {0}.", file.split("/").slice(0, -1).join(" / ")) : t("Guardada."));
 }
 
 async function save(as) {
@@ -297,13 +307,13 @@ async function save(as) {
   try {
     if (path && !as) { if (dirty()) saved(await saveOver(path, fileContent()), what); }
     else await saveAs(path ? nameOf(path) : $("name").textContent, fileContent, path, (file) => saved(file, what));
-  } catch (e) { notice(`No se ha podido guardar: ${e}`, true); }
+  } catch (e) { notice(t("No se ha podido guardar: {0}", terr(e)), true); }
 }
 
 async function openSaved(file) {
   if (busy || !(await canLeave())) return false;
   const b = JSON.parse(await invoke("library_read", { path: file })).build;
-  if (!b?.tree || !b.session) throw new Error("el archivo no contiene una build");
+  if (!b?.tree || !b.session) throw new Error("El archivo no contiene una build");
   adopt(b);
   start(b, file);
   return true;
@@ -322,18 +332,20 @@ function showLevel() {
   if (ascPoints >= 8 || level >= build.level) asc.forEach((a) => on.add(a.id));
   $("lvlOut").textContent = level;
   const { used, max, ascUsed, ascMax } = build.tree;
-  $("pts").textContent = view.editing ? `${used} de ${max} puntos, ascendencia ${ascUsed} de ${ascMax}` : `${n} de ${used} puntos`;
+  $("pts").textContent = view.editing ? t("{0} de {1} puntos, ascendencia {2} de {3}", used, max, ascUsed, ascMax) : t("{0} de {1} puntos", n, used);
   $("pts").classList.toggle("over", used > max || ascUsed > ascMax);
-  $("pts").title = used > max || ascUsed > ascMax ? "Tienes más puntos puestos de los que da tu nivel" : "";
+  $("pts").title = used > max || ascUsed > ascMax ? t("Tienes más puntos puestos de los que da tu nivel") : "";
   view.show(on);
   for (const li of $("passives").querySelectorAll("li[data-id]")) if (!li.dataset.asc) li.classList.toggle("later", !on.has(Number(li.dataset.id)));
 }
 
+const optionText = (o) => game.lines(list(o.stats)).join(". ") || nodeName(o.name);
+
 function renderPassives() {
   const byId = new Map(build.tree.alloc.map((n) => [n.id, n]));
   const pic = (n) => { const style = passiveStyle(n.icon, 38); return style ? el("i", { class: "pic", style }) : null; };
-  const row = (n) => el("li", { "data-id": n.id, "data-asc": n.asc ? "1" : null }, pic(n), el("button", { type: "button", onclick: () => view.focus(n.id) }, n.name), view.editing ? el("button", { type: "button", class: "x", "aria-label": `Quitar ${n.name}`, title: "Quitar", onclick: () => edit({ op: "drop", id: n.id }, `Quitar ${n.name}`) }, "×") : null, el("p", {}, list(n.stats).join(". ")));
-  const choice = (n) => el("select", { "aria-label": `Recompensa: ${n.name}`, onchange: (e) => edit({ op: "choose", id: n.id, option: list(n.options)[e.target.value].id }, `Cambiar la recompensa ${n.name}`) }, n.options.map((o, i) => el("option", { value: i, selected: Boolean(o.on) }, list(o.stats).join(". ") || o.name)));
+  const row = (n) => el("li", { "data-id": n.id, "data-asc": n.asc ? "1" : null }, pic(n), el("button", { type: "button", onclick: () => view.focus(n.id) }, nodeName(n.name)), view.editing ? el("button", { type: "button", class: "x", "aria-label": t("Quitar {0}", nodeName(n.name)), title: t("Quitar"), onclick: () => edit({ op: "drop", id: n.id }, t("Quitar {0}", nodeName(n.name))) }, "×") : null, el("p", {}, game.lines(list(n.stats)).join(". ")));
+  const choice = (n) => el("select", { "aria-label": t("Recompensa: {0}", nodeName(n.name)), onchange: (e) => edit({ op: "choose", id: n.id, option: list(n.options)[e.target.value].id }, t("Cambiar la recompensa {0}", nodeName(n.name))) }, n.options.map((o, i) => el("option", { value: i, selected: Boolean(o.on), "data-alt": `${game.otherName("node", o.name)} ${game.otherLines(list(o.stats))}` }, optionText(o))));
   const asc = build.tree.alloc.filter((n) => n.asc && n.type === "Notable");
   const notables = build.tree.order.map((id) => byId.get(id)).filter((n) => n && (n.type === "Notable" || n.type === "Keystone"));
   const quest = build.tree.alloc.filter((n) => n.quest && list(n.stats).length);
@@ -341,10 +353,10 @@ function renderPassives() {
   build.tree.alloc.filter((n) => n.attr).forEach((n) => { attrs[n.name] = (attrs[n.name] ?? 0) + 1; });
   const names = { Strength: "fuerza", Dexterity: "destreza", Intelligence: "inteligencia" };
   $("passives").replaceChildren(
-    ...(asc.length ? [el("h3", {}, `Ascendencia: ${build.ascendancy}`), el("ul", {}, asc.map(row))] : []),
-    el("h3", {}, "Notables, en orden de subida"), el("ul", {}, notables.map(row)),
-    ...(Object.keys(attrs).length ? [el("h3", {}, "Nodos de atributo"), el("p", {}, "Elige " + Object.entries(attrs).map(([k, v]) => `${v} de ${names[k] ?? k}`).join(", ") + ".")] : []),
-    el("h3", {}, "Recompensas de campaña"), el("ul", {}, quest.map((n) => el("li", {}, pic(n), el("b", {}, n.name), view.editing && list(n.options).length ? choice(n) : el("p", {}, list(n.stats).join(". "))))),
+    ...(asc.length ? [el("h3", {}, t("Ascendencia: {0}", className(build.ascendancy))), el("ul", {}, asc.map(row))] : []),
+    el("h3", {}, t("Notables, en orden de subida")), el("ul", {}, notables.map(row)),
+    ...(Object.keys(attrs).length ? [el("h3", {}, t("Nodos de atributo")), el("p", {}, t("Elige {0}.", Object.entries(attrs).map(([k, v]) => t("{0} de {1}", v, names[k] ? t(names[k]) : k)).join(", ")))] : []),
+    el("h3", {}, t("Recompensas de campaña")), el("ul", {}, quest.map((n) => el("li", {}, pic(n), el("b", {}, nodeName(n.name)), view.editing && list(n.options).length ? choice(n) : el("p", {}, game.lines(list(n.stats)).join(". "))))),
   );
 }
 
@@ -353,21 +365,27 @@ function editTree(on) {
   view.editing = on;
   view.preview = null;
   $("treeEdit").setAttribute("aria-pressed", String(on));
-  $("treeEdit").textContent = on ? "Terminar" : "Editar pasivas";
+  $("treeEdit").textContent = on ? t("Terminar") : t("Editar pasivas");
   $("find").hidden = !on;
   $("nodeMenu").hidden = true;
   if (!on) { $("findText").value = ""; find(); }
 }
 
+const searchTexts = new Map(); // por pasiva, su nombre y sus efectos en los dos idiomas
+function searchText(n) {
+  if (!searchTexts.has(n.id)) searchTexts.set(n.id, plain([nodeName(n.name), game.otherName("node", n.name), ...game.lines(n.stats), game.otherLines(n.stats)].join(" ")));
+  return searchTexts.get(n.id);
+}
+
 function find() {
   const words = plain($("findText").value.trim()).split(/\s+/).filter(Boolean);
-  const hits = words.join("").length < 3 ? [] : view.visible.filter((n) => n.name && n.type !== "AscendClassStart" && words.every((w) => plain(`${n.name} ${n.stats.join(" ")}`).includes(w)));
+  const hits = words.join("").length < 3 ? [] : view.visible.filter((n) => n.name && n.type !== "AscendClassStart" && words.every((w) => searchText(n).includes(w)));
   const rank = (n) => (n.type === "Normal" ? 1 : 0);
-  hits.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  hits.sort((a, b) => rank(a) - rank(b) || nodeName(a.name).localeCompare(nodeName(b.name)));
   view.marks = new Set(hits.map((n) => n.id));
   view.draw();
-  $("findHint").textContent = words.length ? (hits.length ? `${hits.length} ${hits.length === 1 ? "pasiva" : "pasivas"}` : words.join("").length < 3 ? "Escribe al menos 3 letras." : "Ninguna pasiva con ese texto.") : "Pulsa una pasiva para cogerla o quitarla.";
-  $("found").replaceChildren(...hits.filter((n) => n.type !== "Normal").slice(0, 40).map((n) => el("li", {}, el("button", { type: "button", onclick: () => view.focus(n.id) }, el("b", {}, n.name, view.all.has(n.id) ? " (cogida)" : ""), el("small", {}, n.stats.join(". "))))));
+  $("findHint").textContent = words.length ? (hits.length ? tn(hits.length, "{0} pasiva", "{0} pasivas") : words.join("").length < 3 ? t("Escribe al menos 3 letras.") : t("Ninguna pasiva con ese texto.")) : t("Pulsa una pasiva para cogerla o quitarla.");
+  $("found").replaceChildren(...hits.filter((n) => n.type !== "Normal").slice(0, 40).map((n) => el("li", {}, el("button", { type: "button", onclick: () => view.focus(n.id) }, el("b", {}, nodeName(n.name), view.all.has(n.id) ? ` (${t("cogida")})` : ""), el("small", {}, game.lines(n.stats).join(". "))))));
 }
 
 const ATTRIBUTES = [["Fuerza", 1, "Strength"], ["Destreza", 2, "Dexterity"], ["Inteligencia", 3, "Intelligence"]];
@@ -377,14 +395,14 @@ function pickNode(n, x, y) {
   $("nodeMenu").hidden = true;
   if (!n || busy || n.type === "AscendClassStart") return;
   const own = build.tree.alloc.find((a) => a.id === n.id);
-  if (!own) return edit({ op: "take", id: n.id }, `Coger ${n.name}`);
-  const drop = () => edit({ op: "drop", id: n.id }, `Quitar ${own.name}`);
-  const items = own.attr ? ATTRIBUTES.filter((a) => a[2] !== own.name).map(([t, i]) => [`Cambiar a ${t.toLowerCase()}`, () => edit({ op: "choose", id: n.id, attribute: i }, `Cambiar nodo a ${t.toLowerCase()}`)])
-    : list(own.options).filter((o) => !o.on).map((o) => [list(o.stats).join(". ") || o.name, () => edit({ op: "choose", id: n.id, option: o.id }, `Cambiar ${own.name}`)]);
-  if (n.type === "Socket" && build.gear.some((g) => g.node === n.id)) items.push([build.gear.find((g) => g.node === n.id).empty ? "Poner una joya" : "Cambiar la joya", () => { tab("gear"); openEditor(`Jewel ${n.id}`); }]);
+  if (!own) return edit({ op: "take", id: n.id }, t("Coger {0}", nodeName(n.name)));
+  const drop = () => edit({ op: "drop", id: n.id }, t("Quitar {0}", nodeName(own.name)));
+  const items = own.attr ? ATTRIBUTES.filter((a) => a[2] !== own.name).map(([name, i]) => [t("Cambiar a {0}", t(name).toLowerCase()), () => edit({ op: "choose", id: n.id, attribute: i }, t("Cambiar nodo a {0}", t(name).toLowerCase()))])
+    : list(own.options).filter((o) => !o.on).map((o) => [optionText(o), () => edit({ op: "choose", id: n.id, option: o.id }, t("Cambiar {0}", nodeName(own.name)))]);
+  if (n.type === "Socket" && build.gear.some((g) => g.node === n.id)) items.push([build.gear.find((g) => g.node === n.id).empty ? t("Poner una joya") : t("Cambiar la joya"), () => { tab("gear"); openEditor(`Jewel ${n.id}`); }]);
   if (!items.length) return drop();
   const menu = $("nodeMenu");
-  menu.replaceChildren(el("b", {}, own.name), ...[...items, ["Quitar", drop]].map(([t, f]) => el("button", { type: "button", onclick: () => { menu.hidden = true; f(); } }, t)));
+  menu.replaceChildren(el("b", {}, nodeName(own.name)), ...[...items, [t("Quitar"), drop]].map(([text, f]) => el("button", { type: "button", onclick: () => { menu.hidden = true; f(); } }, text)));
   menu.hidden = false;
   const box = menu.parentElement.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(x, box.width - menu.offsetWidth - 8))}px`;
@@ -403,8 +421,8 @@ function peek(n) {
       const r = await ask("peek_node", { query: JSON.stringify({ id: n.id }) });
       const ids = list(r.ids);
       if (about !== build || !ids.length) return;
-      const effect = [["DPS aprox.", r.dps], ["vida efectiva", r.ehp]].filter(([, v]) => Math.abs(v ?? 0) >= 0.0005).map(([k, v]) => `${k} ${percent(v)}`).join(", ");
-      view.showPreview({ id: n.id, ids, drop: Boolean(r.drop), lines: [`${r.drop ? "Quitar" : "Coger"}: ${ids.length} ${ids.length === 1 ? "punto" : "puntos"}`, effect || "Sin cambios en los números"] });
+      const effect = [[t("DPS aprox."), r.dps], [t("vida efectiva"), r.ehp]].filter(([, v]) => Math.abs(v ?? 0) >= 0.0005).map(([k, v]) => `${k} ${percent(v)}`).join(", ");
+      view.showPreview({ id: n.id, ids, drop: Boolean(r.drop), lines: [r.drop ? tn(ids.length, "Quitar: {0} punto", "Quitar: {0} puntos") : tn(ids.length, "Coger: {0} punto", "Coger: {0} puntos"), effect || t("Sin cambios en los números")] });
     } catch { live = null; }
   }, 90);
 }
@@ -420,8 +438,8 @@ const DOLL = {
   "Ring 1": [2.5, 3.5, 1, 1], "Ring 2": [6.5, 3.5, 1, 1], Gloves: [1.6, 4.9, 2, 2], Boots: [6.4, 4.9, 2, 2], Belt: [4, 5.5, 2, 1],
   "Flask 1": [2.1, 7.2, 1, 2], "Charm 1": [3.45, 7.7, 1, 1], "Charm 2": [4.5, 7.7, 1, 1], "Charm 3": [5.55, 7.7, 1, 1], "Flask 2": [6.9, 7.2, 1, 2],
 };
-const slotName = (slot) => SLOT[slot] ?? EXTRA[slot] ?? "Joya del árbol";
-const EXTRA = { "Flask 1": "Frasco de vida", "Flask 2": "Frasco de maná", "Charm 1": "Amuleto de cinturón 1", "Charm 2": "Amuleto de cinturón 2", "Charm 3": "Amuleto de cinturón 3" };
+const slotName = (slot) => t(SLOT[slot] ?? EXTRA[slot] ?? "Joya del árbol");
+const EXTRA = { "Flask 1": "Frasco de vida", "Flask 2": "Frasco de maná", "Charm 1": "Vial 1", "Charm 2": "Vial 2", "Charm 3": "Vial 3" };
 const isMagic = (g) => g.type === "Flask" || g.type === "Charm";
 const rarity = (g) => (g.unique ? "unique" : isMagic(g) ? "magic" : "rare");
 
@@ -432,13 +450,13 @@ function renderGear() {
     const place = at && Object.entries({ left: at[0], top: at[1], width: at[2], height: at[3] }).map(([k, v]) => `${k}:calc(var(--u) * ${v})`).join(";");
     const label = slotName(name);
     if (!g || g.empty) {
-      const b = el("button", { type: "button", class: "slot", style: place, "data-slot": name, "aria-pressed": "false", "aria-label": `${label}: vacío`, title: `${label}: vacío, pulsa para poner algo` }, el("span", { class: "empty-slot" }, "+"));
+      const b = el("button", { type: "button", class: "slot", style: place, "data-slot": name, "aria-pressed": "false", "aria-label": t("{0}: vacío", label), title: t("{0}: vacío, pulsa para poner algo", label) }, el("span", { class: "empty-slot" }, "+"));
       b.addEventListener("click", () => openEditor(name));
       return b;
     }
     const runes = list(g.runes).map((r) => picture(itemArt(r.name)));
-    const b = el("button", { type: "button", class: `slot ${rarity(g)}`, style: place, "data-slot": name, "aria-pressed": "false", "aria-label": `${label}: ${g.unique ?? g.base}`, title: `${label}: ${g.unique ?? g.base}` },
-      picture(itemArt(g.base, g.unique), "art") ?? el("span", { class: "empty-slot" }, g.unique ?? g.base),
+    const b = el("button", { type: "button", class: `slot ${rarity(g)}`, style: place, "data-slot": name, "aria-pressed": "false", "aria-label": `${label}: ${itemName(g)}`, title: `${label}: ${itemName(g)}` },
+      picture(itemArt(g.base, g.unique), "art") ?? el("span", { class: "empty-slot" }, itemName(g)),
       runes.length ? el("span", { class: "sockets" }, runes) : null);
     b.addEventListener("click", () => { slotOpen = name; press(root, b); $("itemInfo").replaceChildren(itemCard(g, label)); $("itemInfo").scrollTop = 0; });
     return b;
@@ -446,9 +464,9 @@ function renderGear() {
   const jewels = build.gear.filter((g) => g.node);
   root.replaceChildren(
     el("div", { class: "doll" }, Object.entries(DOLL).map(([name, at]) => slot(name, at, pieces.get(name)))),
-    jewels.length ? el("div", { class: "jewel-row" }, el("span", {}, "Joyas del árbol"), jewels.map((g) => slot(g.slot, null, g))) : "");
+    jewels.length ? el("div", { class: "jewel-row" }, el("span", {}, t("Joyas del árbol")), jewels.map((g) => slot(g.slot, null, g))) : "");
   const open = slotOpen && pieces.has(slotOpen) && !pieces.get(slotOpen).empty ? root.querySelector(`[data-slot="${slotOpen}"]`) : root.querySelector("button.rare, button.unique, button.magic");
-  if (open) open.click(); else $("itemInfo").replaceChildren(el("p", { class: "note" }, "Pulsa un hueco para poner una pieza."));
+  if (open) open.click(); else $("itemInfo").replaceChildren(el("p", { class: "note" }, t("Pulsa un hueco para poner una pieza.")));
 }
 
 let editorTurn = 0;
@@ -458,18 +476,18 @@ async function openEditor(slot) {
   const turn = ++editorTurn, about = build, root = $("gear"), aside = $("itemInfo");
   slotOpen = slot;
   press(root, root.querySelector(`[data-slot="${slot}"]`));
-  aside.replaceChildren(el("p", { class: "note" }, "Cargando"));
+  aside.replaceChildren(el("p", { class: "note" }, t("Cargando")));
   try {
     const node = await itemEditor({
       slot, label: slotName(slot), load: (base) => ask("slot_options", { query: JSON.stringify({ slot, base }) }),
-      apply: (op) => edit(op, `Cambiar ${slotName(slot).toLowerCase()}`), close: renderGear,
+      apply: (op) => edit(op, t("Cambiar {0}", slotName(slot).toLowerCase())), close: renderGear,
     });
     if (turn !== editorTurn || about !== build || slotOpen !== slot) return;
     aside.replaceChildren(node);
     aside.scrollTop = 0;
   } catch (e) {
     live = null;
-    aside.replaceChildren(el("p", { class: "note" }, `No se ha podido abrir el editor: ${String(e.message ?? e).split("\n")[0]}`));
+    aside.replaceChildren(el("p", { class: "note" }, t("No se ha podido abrir el editor: {0}", terr(e))));
   }
 }
 
@@ -477,70 +495,74 @@ function itemCard(g, label) {
   const alt = list(g.uniqueAlternatives);
   return el("article", { class: `card ${rarity(g)}` },
     el("div", { class: "frame" },
-      el("header", {}, el("h2", {}, g.unique ?? g.base), el("p", {}, [g.unique && g.base, label, g.level && `nivel ${g.level}`].filter(Boolean).join(", "))),
+      el("header", {}, el("h2", {}, itemName(g)), el("p", {}, [g.unique && game.name("item", g.base), label, g.level && t("nivel {0}", g.level)].filter(Boolean).join(", "))),
       picture(itemArt(g.base, g.unique), "art"),
-      list(g.implicit).length ? el("ul", {}, list(g.implicit).map((t) => el("li", {}, t))) : null,
-      list(g.mods).length ? el("ul", {}, list(g.mods).map((m) => el("li", { class: !g.unique && m.priority <= 2 ? "key" : "" }, m.text, !g.edited && m.range && m.range !== m.text ? el("small", {}, `Rango: ${m.range}`) : null))) : null,
-      g.anoint ? el("ul", {}, el("li", { class: "anoint" }, `Unción: ${g.anoint.name}`, el("small", {}, list(g.anoint.stats).join(". ")),
-        el("div", {}, list(g.anoint.recipe).map((r) => picture(emotionArt(r)))), el("small", {}, "Emociones: " + list(g.anoint.recipe).join(", ")))) : null,
-      list(g.runes).length ? el("ul", {}, list(g.runes).map((r) => el("li", { class: "rune" }, picture(itemArt(r.name)), el("span", {}, r.text, el("small", {}, r.name))))) : null),
-    el("div", { class: "actions" }, el("button", { type: "button", onclick: () => openEditor(g.slot) }, "Editar"), el("button", { type: "button", onclick: () => edit({ op: "remove", slot: g.slot }, `Quitar ${label.toLowerCase()}`) }, "Quitar")),
-    isMagic(g) || g.unique || g.edited ? null : el("p", { class: "note" }, "Busca una pieza con estos mods, no hace falta que sea idéntica. La estrella marca los dos que más aportan."),
-    alt.length ? el("div", { class: "note" }, "Únicos que también encajan", el("ul", { class: "alts" }, alt.map((a) => el("li", {}, picture(itemArt(a.base, a.name)), a.name)))) : null);
+      list(g.implicit).length ? el("ul", {}, game.lines(list(g.implicit)).map((text) => el("li", {}, text))) : null,
+      list(g.mods).length ? el("ul", {}, (g.unique ? game.lines(list(g.mods).map((m) => m.text)).map((text) => ({ text })) : list(g.mods).map((m) => ({ ...m, text: game.line(m.text), range: m.range && game.line(m.range) })))
+        .map((m) => el("li", { class: m.priority <= 2 ? "key" : "" }, m.text, !g.edited && m.range && m.range !== m.text ? el("small", {}, t("Rango: {0}", m.range)) : null))) : null,
+      g.anoint ? el("ul", {}, el("li", { class: "anoint" }, t("Unción: {0}", nodeName(g.anoint.name)), el("small", {}, game.lines(list(g.anoint.stats)).join(". ")),
+        el("div", {}, list(g.anoint.recipe).map((r) => picture(emotionArt(r)))), el("small", {}, t("Emociones: {0}", list(g.anoint.recipe).map((r) => game.name("emotion", r)).join(", "))))) : null,
+      list(g.runes).length ? el("ul", {}, list(g.runes).map((r) => el("li", { class: "rune" }, picture(itemArt(r.name)), el("span", {}, game.line(r.text), el("small", {}, game.name("item", r.name)))))) : null),
+    el("div", { class: "actions" }, el("button", { type: "button", onclick: () => openEditor(g.slot) }, t("Editar")), el("button", { type: "button", onclick: () => edit({ op: "remove", slot: g.slot }, t("Quitar {0}", label.toLowerCase())) }, t("Quitar"))),
+    isMagic(g) || g.unique || g.edited ? null : el("p", { class: "note" }, t("Busca una pieza con estos mods, no hace falta que sea idéntica. La estrella marca los dos que más aportan.")),
+    alt.length ? el("div", { class: "note" }, t("Únicos que también encajan"), el("ul", { class: "alts" }, alt.map((a) => el("li", {}, picture(itemArt(a.base, a.name)), game.name("unique", a.name))))) : null);
 }
 
 function renderSkills() {
   const [main, ...buffs] = build.skills;
   const root = $("skills");
-  const sub = (g, first) => [first && `Nivel ${g.level}`, first && g.quality ? `calidad ${g.quality}%` : null, g.lineage && "Linaje", g.count && `${g.count} esbirros`].filter(Boolean).join(", ");
+  const sub = (g, first) => [first && t("Nivel {0}", g.level), first && g.quality ? t("calidad {0}%", g.quality) : null, g.lineage && t("Linaje"), g.count && t("{0} esbirros", g.count)].filter(Boolean).join(", ");
   const gem = (g, lead, first) => {
     const art = gemArt(g.name);
     const b = el("button", { type: "button", class: `gem-btn${lead ? " lead" : ""} c-${art?.color ?? "w"}`, "aria-pressed": "false" }, el("i", {}, picture(art)),
-      lead ? el("span", {}, el("b", {}, g.name), el("small", {}, sub(g, first))) : g.name);
+      lead ? el("span", {}, el("b", {}, gemName(g.name)), el("small", {}, sub(g, first))) : gemName(g.name));
     b.addEventListener("click", () => { press(root, b); $("gemInfo").replaceChildren(gemCard(g, sub(g, first), art)); });
     return b;
   };
   const skill = (s, first) => el("div", { class: "skill" }, gem(s.gems[0], true, first), s.gems.length > 1 ? el("div", { class: "links" }, s.gems.slice(1).map((g) => gem(g))) : null);
   const alts = list(build.alternatives);
   root.replaceChildren(
-    el("section", { class: "group" }, el("h2", {}, "Skill principal"),
-      el("p", { class: "hint" }, build.request.oneSkill ? "Es la única que tienes que pulsar. Las de abajo son permanentes: se activan una vez y reservan Espíritu." : "La skill con la que haces el daño."),
+    el("section", { class: "group" }, el("h2", {}, t("Habilidad principal")),
+      el("p", { class: "hint" }, build.request.oneSkill ? t("Es la única que tienes que pulsar. Las de abajo son permanentes: se activan una vez y reservan Espíritu.") : t("La habilidad con la que haces el daño.")),
       skill(main, true)),
-    buffs.length ? el("section", { class: "group" }, el("h2", {}, "Efectos permanentes"),
-      buffs.some((b) => b.label === "BuffExtra") ? el("p", { class: "hint" }, "Dependen del combate, así que su efecto no está sumado en los números de arriba.") : null,
+    buffs.length ? el("section", { class: "group" }, el("h2", {}, t("Efectos permanentes")),
+      buffs.some((b) => b.label === "BuffExtra") ? el("p", { class: "hint" }, t("Dependen del combate, así que su efecto no está sumado en los números de arriba.")) : null,
       el("div", { class: "buffs" }, buffs.map((b) => skill(b)))) : "",
-    alts.length ? el("section", { class: "group" }, el("h2", {}, "Otras skills que probó"),
-      el("p", { class: "hint" }, "Monta la misma idea con otra skill. El porcentaje es su daño frente a la elegida, antes de adaptar árbol y equipo."),
+    alts.length ? el("section", { class: "group" }, el("h2", {}, t("Otras habilidades que probó")),
+      el("p", { class: "hint" }, t("Monta la misma idea con otra habilidad. El porcentaje es su daño frente a la elegida, antes de adaptar árbol y equipo.")),
       el("div", { class: "choices" }, alts.map((a) => el("button", { type: "button", onclick: () => { touched.skill = a.name; update(); generate(); } }, picture(gemArt(a.name)),
-        el("span", {}, a.name, el("small", {}, `${Math.round(a.ratio * 100)}%${a.setup ? ", no es de un solo botón" : ""}`)))))) : "",
+        el("span", {}, gemName(a.name), el("small", {}, `${Math.round(a.ratio * 100)}%${a.setup ? `, ${t("no es de un solo botón")}` : ""}`)))))) : "",
   );
   root.querySelector(".gem-btn").click();
 }
 
+const tagNames = (tags) => (tags ?? "").split(",").map((x) => game.name("tag", x.trim())).filter(Boolean).join(", ");
+
 function gemCard(g, sub, art) {
+  const tags = tagNames(g.tags);
   return el("article", { class: "card gem" }, el("div", { class: "frame" },
-    el("header", {}, el("h2", {}, g.name), el("p", {}, sub || g.tags || "Support")),
-    picture(art, "art"), sub && g.tags ? el("p", { class: "note" }, g.tags) : null, el("p", { class: "desc" }, g.desc ?? "")));
+    el("header", {}, el("h2", {}, gemName(g.name)), el("p", {}, sub || tags || t("Asistencia"))),
+    picture(art, "art"), sub && tags ? el("p", { class: "note" }, tags) : null, el("p", { class: "desc" }, game.desc(g.name, g.desc))));
 }
 
 function renderExport() {
   const status = (id) => el("p", { id, role: "status" });
-  const name = path ? nameOf(path) : build.name;
-  const planner = JSON.stringify({ ...JSON.parse(build.planner), name }, null, 2);
+  const name = path ? nameOf(path) : title(build);
+  const planner = JSON.stringify(game.plannerTexts({ ...JSON.parse(build.planner), name }), null, 2);
   const exportFile = (id, ext, content) => async () => {
     try {
       const path = await invoke("save_file", { name, extension: ext, content });
-      if (path) { $(id).className = "ok"; $(id).textContent = `Guardado en ${path}`; }
-    } catch (e) { $(id).className = "error"; $(id).textContent = `No se ha podido guardar: ${e}`; }
+      if (path) { $(id).className = "ok"; $(id).textContent = t("Guardado en {0}", path); }
+    } catch (e) { $(id).className = "error"; $(id).textContent = t("No se ha podido guardar: {0}", terr(e)); }
   };
   $("export").replaceChildren(el("div", { class: "ways" },
-    el("section", {}, el("h2", {}, "Planificador del juego"), el("p", {}, "Guarda el archivo .build en Documentos / My Games / Path of Exile 2 / BuildPlanner. Dentro del juego verás el árbol, las gemas y el equipo como guía."),
-      el("button", { type: "button", onclick: exportFile("s1", "build", planner) }, "Guardar archivo .build"), status("s1")),
-    el("section", {}, el("h2", {}, "Path of Building"), el("p", {}, "Copia el código y pégalo en Path of Building (PoE2), en «Import/Export Build»."),
+    el("section", {}, el("h2", {}, t("Planificador del juego")), el("p", {}, t("Guarda el archivo .build en Documentos / My Games / Path of Exile 2 / BuildPlanner. Dentro del juego verás el árbol, las gemas y el equipo como guía.")),
+      el("button", { type: "button", onclick: exportFile("s1", "build", planner) }, t("Guardar archivo .build")), status("s1")),
+    el("section", {}, el("h2", {}, "Path of Building"), el("p", {}, t("Copia el código y pégalo en Path of Building (PoE2), en «Import/Export Build».")),
       el("button", { type: "button", onclick: async () => {
-        try { await navigator.clipboard.writeText(await invoke("pob_code", { xml: build.xml })); $("s2").className = "ok"; $("s2").textContent = "Código copiado"; }
-        catch (e) { $("s2").className = "error"; $("s2").textContent = `No se ha podido copiar: ${e}`; }
-      } }, "Copiar código"), status("s2")),
+        try { await navigator.clipboard.writeText(await invoke("pob_code", { xml: build.xml })); $("s2").className = "ok"; $("s2").textContent = t("Código copiado"); }
+        catch (e) { $("s2").className = "error"; $("s2").textContent = t("No se ha podido copiar: {0}", terr(e)); }
+      } }, t("Copiar código")), status("s2")),
   ));
 }
 
@@ -552,10 +574,38 @@ function tab(name) {
 
 // ---------------------------------------------------------------- arranque
 
+const renderExamples = () => $("examples").replaceChildren(...EXAMPLES.map(([text, asc]) => el("li", {}, el("button", { type: "button", onclick: () => { $("prompt").value = t(text); touched = {}; update(); $("go").focus(); } }, el("img", { src: ascArt(asc), alt: "" }), el("span", {}, t(text))))));
+
+let treeVersion = "";
+const showFoot = () => { $("foot").textContent = t("Datos y cálculos de Path of Building (árbol {0}). Proyecto de fans, sin relación con Grinding Gear Games.", treeVersion); };
+
+/** Cambia el idioma sin perder la build ni lo que haya escrito. */
+async function changeLanguage(next) {
+  await setLanguage(next);
+  invoke("set_language", { language: next }).catch(() => {});
+  searchTexts.clear();
+  translatePage();
+  renderExamples();
+  refreshUpdateTexts();
+  if (!catalog) return;
+  showFoot();
+  renderReqs();
+  if (build) {
+    const on = view.editing;
+    notice("");
+    render();
+    editTree(on);
+    renderPassives();
+  }
+}
+
 async function init() {
   setupSelects();
   view = new TreeView($("tree"), $("tip"));
-  $("examples").append(...EXAMPLES.map(([t, asc]) => el("li", {}, el("button", { type: "button", onclick: () => { $("prompt").value = t; touched = {}; update(); $("go").focus(); } }, el("img", { src: ascArt(asc), alt: "" }), el("span", {}, t)))));
+  translatePage();
+  renderExamples();
+  $("language").append(...Object.entries(LANGUAGES).map(([id, label]) => el("option", { value: id, selected: id === language(), lang: id }, label)));
+  $("language").addEventListener("change", (e) => changeLanguage(e.target.value));
   $("form").addEventListener("submit", (e) => { e.preventDefault(); generate(); });
   $("prompt").addEventListener("input", () => { touched = {}; if (catalog) update(); });
   $("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
@@ -566,8 +616,8 @@ async function init() {
   $("tree").addEventListener("pointerdown", () => { $("nodeMenu").hidden = true; });
   $("treeEdit").addEventListener("click", () => { editTree(!view.editing); if (view.editing) $("lvl").value = build.level; renderPassives(); showLevel(); });
   $("findText").addEventListener("input", find);
-  $("undo").addEventListener("click", () => step(undo, redo, "Deshecho"));
-  $("redo").addEventListener("click", () => step(redo, undo, "Rehecho"));
+  $("undo").addEventListener("click", () => step(undo, redo, t("Deshecho")));
+  $("redo").addEventListener("click", () => step(redo, undo, t("Rehecho")));
   $("save").addEventListener("click", () => save());
   $("saveAs").addEventListener("click", () => save(true));
   document.addEventListener("keydown", (e) => {
@@ -575,8 +625,8 @@ async function init() {
     const key = e.key.toLowerCase();
     if (key === "s") { e.preventDefault(); save(); }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== "range") return; // ahí deshace el texto
-    if (key === "z") { e.preventDefault(); if (e.shiftKey) step(redo, undo, "Rehecho"); else step(undo, redo, "Deshecho"); }
-    if (key === "y") { e.preventDefault(); step(redo, undo, "Rehecho"); }
+    if (key === "z") { e.preventDefault(); if (e.shiftKey) step(redo, undo, t("Rehecho")); else step(undo, redo, t("Deshecho")); }
+    if (key === "y") { e.preventDefault(); step(redo, undo, t("Rehecho")); }
   });
   setupLibrary({
     open: openSaved, fmt,
@@ -591,18 +641,21 @@ async function init() {
     $("bar").style.width = `${Math.max(parseFloat($("bar").style.width) || 0, pct)}%`;
     $("step").textContent = (STEPS[key] ?? (() => ""))(detail);
   });
-  $("foot").textContent = "Cargando los datos del juego";
+  invoke("set_language", { language: language() }).catch(() => {});
+  $("foot").textContent = t("Cargando los datos del juego");
   try {
     loadArt().then((art) => { view.setArt(art); if (catalog) renderReqs(); }).catch(() => {}); // sin imágenes la app sigue funcionando
+    await loadGameTexts();
     catalog = JSON.parse(await invoke("catalog"));
     const g = JSON.parse(await invoke("tree"));
     view.setGeometry(g);
-    $("foot").textContent = `Datos y cálculos de Path of Building (árbol ${g.version.replace("_", ".")}). Proyecto de fans, sin relación con Grinding Gear Games.`;
+    treeVersion = g.version.replace("_", ".");
+    showFoot();
     update();
     restoreDraft();
   } catch (e) {
     $("foot").textContent = "";
-    $("error").textContent = `No se ha podido cargar el motor.\n${e}`;
+    $("error").textContent = `${t("No se ha podido cargar el motor.")}\n${terr(e)}`;
     $("error").hidden = false;
   }
 }
