@@ -3,4 +3,5 @@ src-tauri/target
 src-tauri/gen
 .DS_Store
 *.log
-.idea__pycache__/
+.idea
+__pycache__/
