@@ -25,13 +25,13 @@ El resultado se puede llevar al planificador del juego (archivo `.build`) o a Pa
 
 ## Desarrollo
 
-Necesitas [Node](https://nodejs.org) 20 o superior, [Rust](https://rustup.rs) y los [requisitos de Tauri](https://tauri.app/start/prerequisites/) de tu sistema.
+Necesitas [Node](https://nodejs.org) 22 o superior, [Rust](https://rustup.rs) y los [requisitos de Tauri](https://tauri.app/start/prerequisites/) de tu sistema.
 
 ```bash
 npm install
 npm run dev      # abre la app
 npm run build    # instalador para el sistema en el que estás
-npm test         # pruebas del intérprete de peticiones
+npm test         # pruebas
 ```
 
 Sin ventana, para probar el generador (la build sale como JSON):
@@ -42,17 +42,31 @@ cargo run --release --manifest-path src-tauri/Cargo.toml -- --generate '{"ascend
 
 Si en Mac falla al crear el `.dmg` (el paso que coloca los iconos en la ventana de Finder), usa `CI=true npm run build`, que se lo salta.
 
-### Instaladores para los tres sistemas
+### Publicar versiones y actualizaciones automáticas
 
-`.github/workflows/release.yml` los crea en GitHub Actions. Sube una etiqueta (`git tag v0.1.0 && git push --tags`) o lánzalo a mano desde la pestaña *Actions*. La app de Mac lleva solo una firma local (ad hoc) y la de Windows ninguna, así que macOS y Windows avisarán la primera vez que los abras.
+La app busca versiones nuevas en las *Releases* de GitHub 10 segundos después de abrirse y luego cada 6 horas. Si hay una, avisa con las novedades y ofrece **Actualizar ahora**, **Más tarde** u **Omitir esta versión**. Cada actualización va firmada y la app rechaza las que no lleven tu firma.
+
+**Una sola vez**, antes del primer `git push`:
+
+1. Crea en GitHub un repositorio **público**. Con uno privado la app no puede descargar las versiones.
+2. Ejecuta `npm run updates:setup -- dueño/repositorio`. Apunta la app a ese repositorio, crea la clave de firma en `~/.tauri/poe2-forja.key` y pone la parte pública en `src-tauri/tauri.conf.json`. Haz commit del cambio.
+3. En **Settings › Secrets and variables › Actions** añade el secret `TAURI_SIGNING_PRIVATE_KEY` con el contenido de esa clave. Guarda una copia: sin ella, las apps instaladas no podrán actualizarse.
+
+**Con cada versión:**
+
+1. Añade las novedades a `ui/changelog.js` y haz commit.
+2. `npm version patch` (o `minor`) y `git push`.
+
+Cada push a `main` compila los instaladores de los tres sistemas en GitHub Actions y los publica como `vX.Y.Z`. Si el número de versión no cambia, sustituye los instaladores de esa versión y las apps instaladas no avisan. La app de Mac lleva solo una firma local (ad hoc) y la de Windows ninguna, así que macOS y Windows avisarán la primera vez que se abra.
 
 ### Cuando salga un parche
 
 ```bash
 npm run engine:update
+npm run art:update    # iconos; necesita Python 3 con `pip install pillow zstandard`
 ```
 
-Descarga la última versión de Path of Building y actualiza `engine/pob`. Prueba a generar un par de builds antes de publicar.
+Descarga la última versión de Path of Building y actualiza `engine/pob`. Los iconos salen de Path of Building y de [repoe-fork](https://github.com/repoe-fork/poe2), y quedan en `ui/art`. Si falta la imagen de un objeto, la app enseña su nombre. Prueba a generar un par de builds antes de publicar.
 
 ## Estructura
 
@@ -62,9 +76,10 @@ engine/host.lua    arranca el motor sin ventana
 engine/pob/        copia recortada de Path of Building (no editar a mano)
 src-tauri/         app nativa en Rust; ejecuta el motor en LuaJIT
 ui/                interfaz, sin dependencias
-scripts/           actualización del motor
+ui/art/            iconos del juego (los crea npm run art:update)
+scripts/           motor, iconos y publicación de versiones
 ```
 
 ## Licencias
 
-`engine/pob` es de Path of Building Community y se distribuye con licencia MIT (`engine/pob/LICENSE.md`). Los datos del juego son de Grinding Gear Games. Proyecto de fans, sin relación con Grinding Gear Games.
+`engine/pob` es de Path of Building Community y se distribuye con licencia MIT (`engine/pob/LICENSE.md`). Los datos y las imágenes del juego son de Grinding Gear Games. Proyecto de fans, sin relación con Grinding Gear Games.

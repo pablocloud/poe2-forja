@@ -105,6 +105,9 @@ pub fn generate_headless(request: &str) -> Result<String, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let bundled = app.path().resource_dir()?.join("engine");
             let dir = if bundled.join("host.lua").is_file() { bundled } else { dev_engine_dir() };

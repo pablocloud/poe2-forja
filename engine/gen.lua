@@ -1296,7 +1296,7 @@ local function result(alts, asc, flaskList)
 	local alloc = {}
 	for id, n in pairs(spec.allocNodes) do
 		if n.type ~= "ClassStart" and n.type ~= "AscendClassStart" then
-			t_insert(alloc, { id = id, name = n.dn, type = n.type, asc = n.ascendancyName, stats = n.sd, quest = n.isQuestReward or nil, attr = n.isAttribute or nil })
+			t_insert(alloc, { id = id, name = n.dn, type = n.type, asc = n.ascendancyName, stats = n.sd, quest = n.isQuestReward or nil, attr = n.isAttribute or nil, icon = n.icon })
 		end
 	end
 	table.sort(alloc, function(a, b) return a.id < b.id end)
@@ -1400,15 +1400,26 @@ function M.treeGeometry()
 	local nodes, edges = {}, {}
 	for id, n in pairs(build.spec.nodes) do
 		if n.x and n.y and n.type ~= "OnlyImage" then
-			nodes[#nodes + 1] = { id, m_floor(n.x), m_floor(n.y), n.type, n.dn or "", n.sd or {}, n.ascendancyName or "", n.isQuestReward and 1 or 0 }
+			nodes[#nodes + 1] = { id, m_floor(n.x), m_floor(n.y), n.type, n.dn or "", n.sd or {}, n.ascendancyName or "", n.isQuestReward and 1 or 0, n.icon or "", n.o or 0, n.group and { m_floor(n.group.x), m_floor(n.group.y) } or nil }
+			local bend = {}
+			for _, c in ipairs(n.connections or {}) do bend[c.id] = c.orbit end
 			for _, l in ipairs(n.linked or {}) do
 				if l.id > id and l.x and l.type ~= "OnlyImage" and (l.ascendancyName or "") == (n.ascendancyName or "") and l.type ~= "ClassStart" and n.type ~= "ClassStart" then
-					edges[#edges + 1] = { id, l.id }
+					local orbit = bend[l.id]
+					-- the curve is stored by the node that owns the connection, and turns the other way seen from its neighbour
+					if not orbit then for _, c in ipairs(l.connections or {}) do if c.id == id then orbit = -c.orbit end end end
+					edges[#edges + 1] = { id, l.id, orbit or 0 }
 				end
 			end
 		end
 	end
-	return { version = build.spec.treeVersion, nodes = nodes, edges = edges }
+	local discs = {}
+	for _, c in pairs(t.classes) do
+		for _, a in pairs(c.classes) do
+			if a.background then discs[a.name] = { m_floor(a.background.x), m_floor(a.background.y), a.background.width } end
+		end
+	end
+	return { version = build.spec.treeVersion, nodes = nodes, edges = edges, discs = discs, orbits = t.orbitRadii }
 end
 
 return M

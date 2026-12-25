@@ -1,52 +1,167 @@
-name: Instaladores
+# Cada push a main compila los instaladores de macOS, Windows y Linux y los publica en Releases.
+#
+# - La versión sale de src-tauri/tauri.conf.json (npm version patch|minor|major la sube en todos los archivos).
+# - Versión nueva → release nueva vX.Y.Z, marcada como la última.
+# - Misma versión → se sustituyen los instaladores de esa release y su etiqueta pasa al commit nuevo.
+# - Los archivos tienen nombre fijo (PoE2-Forja-macOS.dmg…), así los enlaces
+#   releases/latest/download/… del README siempre bajan la última versión.
+# - Solo se publica si compilan los tres sistemas; si falla uno, la release no cambia.
+# - Los instaladores se firman con el secret TAURI_SIGNING_PRIVATE_KEY y se publica latest.json:
+#   la app lo consulta para avisar de la versión nueva e instalarla (plugins.updater en tauri.conf.json).
+name: Build & Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
+
+# Si llegan dos pushes seguidos, solo se publica el último.
+concurrency:
+  group: release
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, args: "--target universal-apple-darwin", targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
-          - { os: windows-latest, args: "", targets: "" }
-          - { os: ubuntu-22.04, args: "", targets: "" }
-    runs-on: ${{ matrix.os }}
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - if: startsWith(matrix.os, 'ubuntu')
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf libxdo-dev libayatana-appindicator3-dev
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - uses: dtolnay/rust-toolchain@stable
-        with: { targets: "${{ matrix.targets }}" }
-      - uses: Swatinem/rust-cache@v2
-        with: { workspaces: src-tauri }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
       - run: npm ci
       - run: npm test
-      - uses: tauri-apps/tauri-action@v0
+
+      - name: Check updater setup
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          want="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"
+          got=$(node -p "require('./src-tauri/tauri.conf.json').plugins.updater.endpoints[0]")
+          if [ "${got,,}" != "${want,,}" ]; then
+            echo "::error::La app buscaría actualizaciones en $got. Ejecuta: npm run updates:setup -- ${GITHUB_REPOSITORY}"
+            exit 1
+          fi
+          if [ -z "$(node -p "require('./src-tauri/tauri.conf.json').plugins.updater.pubkey")" ]; then
+            echo "::error::Falta la clave pública de las actualizaciones. Ejecuta en tu ordenador: npm run updates:setup -- ${GITHUB_REPOSITORY}"
+            exit 1
+          fi
+          if [ -z "$KEY" ]; then
+            echo "::error::Falta el secret TAURI_SIGNING_PRIVATE_KEY (Settings › Secrets and variables › Actions). Sin él no se pueden firmar las actualizaciones."
+            exit 1
+          fi
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: test
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            # Un solo .dmg para Apple Silicon e Intel.
+            args: --target universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+            bundle: src-tauri/target/universal-apple-darwin/release/bundle
+          - name: Windows
+            os: windows-latest
+            args: ''
+            rust-targets: ''
+            bundle: src-tauri/target/release/bundle
+          - name: Linux
+            # 22.04: el AppImage funciona también en distribuciones con glibc más antigua.
+            os: ubuntu-22.04
+            args: ''
+            rust-targets: ''
+            bundle: src-tauri/target/release/bundle
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-node@v7
         with:
-          args: ${{ matrix.args }}
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: "PoE2 Forja ${{ github.ref_name }}"
-          releaseDraft: true
-      - uses: actions/upload-artifact@v4
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          name: poe2-forja-${{ matrix.os }}
-          path: |
-            src-tauri/target/**/release/bundle/**/*.dmg
-            src-tauri/target/**/release/bundle/**/*.exe
-            src-tauri/target/**/release/bundle/**/*.msi
-            src-tauri/target/**/release/bundle/**/*.deb
-            src-tauri/target/**/release/bundle/**/*.rpm
-            src-tauri/target/**/release/bundle/**/*.AppImage
+          targets: ${{ matrix.rust-targets }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: ${{ matrix.name }}
+
+      - run: npm ci
+
+      - name: Build installers
+        shell: bash
+        env:
+          # Firma de las actualizaciones (el .sig de cada instalador y el .app.tar.gz de macOS).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri build ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
+
+      - name: Collect installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          B='${{ matrix.bundle }}'
+          mkdir -p out
+          take() { # take <nombre final> <patrón>
+            local files=($2)
+            [ ${#files[@]} -eq 1 ] || { echo "::error::Se esperaba un archivo para $2 y hay ${#files[@]}"; exit 1; }
+            cp "${files[0]}" "out/$1"
+          }
+          # take2: el instalador y su firma para el actualizador (.sig).
+          take2() { take "$1" "$2"; take "$1.sig" "$2.sig"; }
+          case "$RUNNER_OS" in
+            macOS)   take  PoE2-Forja-macOS.dmg          "$B/dmg/*.dmg"
+                     take2 PoE2-Forja-macOS.app.tar.gz   "$B/macos/*.app.tar.gz" ;;
+            Windows) take2 PoE2-Forja-Windows-Setup.exe  "$B/nsis/*-setup.exe"
+                     take2 PoE2-Forja-Windows.msi        "$B/msi/*.msi" ;;
+            Linux)   take2 PoE2-Forja-Linux.AppImage     "$B/appimage/*.AppImage"
+                     take2 PoE2-Forja-Linux.deb          "$B/deb/*.deb"
+                     take2 PoE2-Forja-Linux.rpm          "$B/rpm/*.rpm" ;;
+          esac
+          ls -l out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # historial y etiquetas para la lista de cambios
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: out
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-release.sh out

@@ -12,7 +12,7 @@
     <label for="prompt">¿Qué build quieres jugar?</label>
     <div class="ask-row">
       <textarea id="prompt" rows="2" spellcheck="false" placeholder="Una pathfinder con veneno que se juegue con una sola skill"></textarea>
-      <button id="go" type="submit" disabled>Montar build</button>
+      <button id="go" class="primary" type="submit" disabled>Montar build</button>
     </div>
     <div class="reqs" id="reqs" aria-label="Requisitos entendidos"></div>
   </form>
@@ -24,7 +24,8 @@
 <p class="error" id="error" role="alert" hidden></p>
 <main id="result" hidden>
   <section class="head">
-    <div><h1 id="name"></h1><p id="sub"></p></div>
+    <img id="portrait" alt="" width="64" height="64">
+    <div class="who"><h1 id="name"></h1><p id="sub"></p></div>
     <dl class="stats" id="stats"></dl>
   </section>
   <nav class="tabs" role="tablist" id="tabs">
@@ -36,20 +37,51 @@
   <section class="panel tree-panel" data-panel="tree">
     <div class="canvas-wrap"><canvas id="tree"></canvas>
       <div class="tip" id="tip" hidden></div>
-      <div class="zoom"><button type="button" data-zoom="1.3" aria-label="Acercar">+</button><button type="button" data-zoom="0.77" aria-label="Alejar">−</button><button type="button" data-zoom="fit">Encajar</button></div>
+      <div class="zoom"><button type="button" data-zoom="1.4" aria-label="Acercar">+</button><button type="button" data-zoom="0.71" aria-label="Alejar">−</button><button type="button" data-zoom="fit">Encajar</button></div>
       <div class="level"><label for="lvl">Nivel <output id="lvlOut"></output></label><input id="lvl" type="range" min="2" max="100" step="1"><span id="pts"></span></div>
     </div>
     <aside id="passives"></aside>
   </section>
-  <section class="panel" data-panel="gear" hidden><div class="gear" id="gear"></div></section>
-  <section class="panel" data-panel="skills" hidden><div id="skills"></div></section>
+  <section class="panel split" data-panel="gear" hidden>
+    <div class="doll-wrap" id="gear"></div>
+    <aside id="itemInfo" aria-live="polite"></aside>
+  </section>
+  <section class="panel split" data-panel="skills" hidden>
+    <div id="skills"></div>
+    <aside id="gemInfo" aria-live="polite"></aside>
+  </section>
   <section class="panel" data-panel="export" hidden><div id="export"></div></section>
 </main>
 <section class="empty" id="empty">
   <h2>Prueba con</h2>
   <ul id="examples"></ul>
 </section>
-<footer id="foot"></footer>
+<footer>
+  <span id="foot"></span>
+  <span class="ver"><span id="updateStatus" role="status"></span><button type="button" class="link" id="checkUpdate">Buscar actualizaciones</button><button type="button" class="link" id="showNews">Novedades</button>
+    <label><input type="checkbox" id="autoUpdate"> Automáticas</label></span>
+</footer>
+
+<dialog id="updateDialog" aria-labelledby="updateTitle">
+  <h2 id="updateTitle">Hay una versión nueva</h2>
+  <p id="updateVersions"></p>
+  <div id="updateNotesWrap"><h3>Novedades</h3><ul id="updateNotes"></ul></div>
+  <div id="updateProgress" hidden><div class="bar"><i id="updateBar"></i></div><p id="updateProgressText" role="status"></p></div>
+  <p class="error" id="updateError" role="alert" hidden></p>
+  <p>La app se reinicia sola al terminar.</p>
+  <div class="actions">
+    <button type="button" class="primary" id="updateInstall">Actualizar ahora</button>
+    <button type="button" id="updateManual" hidden>Descargar desde la web</button>
+    <button type="button" id="updateLater">Más tarde</button>
+    <button type="button" class="link" id="updateSkip">Omitir esta versión</button>
+  </div>
+</dialog>
+<dialog id="newsDialog" aria-labelledby="newsTitle">
+  <h2 id="newsTitle"></h2>
+  <p id="newsVersion"></p>
+  <ul id="newsList" class="news"></ul>
+  <div class="actions"><button type="button" class="primary" id="newsOk">Entendido</button></div>
+</dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>

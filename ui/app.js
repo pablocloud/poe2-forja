@@ -1,5 +1,7 @@
 import { parseRequest, LABELS } from "./parse.js";
 import { TreeView } from "./tree.js";
+import { ascArt, emotionArt, gemArt, itemArt, loadArt, passiveStyle } from "./art.js";
+import { startUpdates } from "./updates.js";
 
 const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
@@ -18,7 +20,6 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 
-const ACCENT = { poison: "#7ed37a", chaos: "#c98ae0", bleed: "#e4736b", ignite: "#f0935a", fire: "#f0935a", cold: "#78bdf0", lightning: "#ecd261", physical: "#d3c3a4", minion: "#8fd0bd" };
 const SLOT = { "Weapon 1": "Arma", "Weapon 2": "Mano izquierda", "Body Armour": "Pecho", Helmet: "Casco", Gloves: "Guantes", Boots: "Botas", Amulet: "Amuleto", "Ring 1": "Anillo 1", "Ring 2": "Anillo 2", Belt: "Cinturón" };
 const STEPS = {
   start: () => "Preparando el personaje", skill: (d) => `Probando skills: ${d}`, supports: (d) => `Eligiendo supports para ${d}`,
@@ -26,10 +27,10 @@ const STEPS = {
   jewels: () => "Colocando joyas", finish: () => "Últimos retoques", done: () => "Lista",
 };
 const EXAMPLES = [
-  "Una pathfinder con veneno que se juegue con una sola skill",
-  "Monje de frío con bastón de combate, para empezar la liga con poco presupuesto",
-  "Un guerrero con maza de dos manos que aguante mucho",
-  "Deadeye con Lightning Arrow, nivel 95, presupuesto alto",
+  ["Una pathfinder con veneno que se juegue con una sola skill", "Pathfinder"],
+  ["Monje de frío con bastón de combate, para empezar la liga con poco presupuesto", "Invoker"],
+  ["Un guerrero con maza de dos manos que aguante mucho", "Titan"],
+  ["Deadeye con Lightning Arrow, nivel 95, presupuesto alto", "Deadeye"],
 ];
 
 const fmt = (n) => {
@@ -87,7 +88,6 @@ async function generate(extra = {}) {
   $("progress").hidden = false;
   $("bar").style.width = "0";
   $("step").textContent = "Arrancando el motor de cálculo";
-  document.documentElement.style.setProperty("--accent", ACCENT[request.theme] ?? "#7ed37a");
   try {
     const clean = Object.fromEntries(Object.entries({ ...request, ...extra, text: $("prompt").value.trim() }).filter(([, v]) => v !== null && v !== ""));
     const r = JSON.parse(await invoke("generate", { request: JSON.stringify(clean) }));
@@ -112,6 +112,8 @@ const list = (x) => (Array.isArray(x) ? x : []);
 
 function render() {
   $("result").hidden = false;
+  document.body.classList.add("built");
+  $("portrait").src = ascArt(build.ascendancy);
   const s = build.stats, main = build.skills[0].gems[0];
   $("name").textContent = `${build.ascendancy} con ${main.name}`;
   const t = LABELS.theme[build.request.theme];
@@ -129,7 +131,7 @@ function render() {
     stat("Vida efectiva", fmt(s.TotalEHP), "Daño medio que aguantas contando evasión, armadura y resistencias"),
     el("div", {}, el("dt", {}, "Fuego, frío, rayo, caos"), el("dd", { class: "res" }, res("f", s.FireResist), res("c", s.ColdResist), res("l", s.LightningResist), res("x", s.ChaosResist))),
   );
-  view.setBuild(build.tree, build.ascendancy, getComputedStyle(document.documentElement).getPropertyValue("--accent").trim());
+  view.setBuild(build.tree, build.ascendancy, build.gear.filter((g) => g.node).map((g) => [g.node, { src: itemArt(g.base, g.unique)?.src, name: g.unique ?? g.base }]));
   $("lvl").max = build.level;
   $("lvl").value = build.level;
   renderPassives();
@@ -161,7 +163,8 @@ function showLevel() {
 
 function renderPassives() {
   const byId = new Map(build.tree.alloc.map((n) => [n.id, n]));
-  const row = (n) => el("li", { "data-id": n.id, "data-asc": n.asc ? "1" : null }, el("button", { type: "button", onclick: () => view.focus(n.id) }, n.name), el("p", {}, list(n.stats).join(". ")));
+  const pic = (n) => { const style = passiveStyle(n.icon, 38); return style ? el("i", { class: "pic", style }) : null; };
+  const row = (n) => el("li", { "data-id": n.id, "data-asc": n.asc ? "1" : null }, pic(n), el("button", { type: "button", onclick: () => view.focus(n.id) }, n.name), el("p", {}, list(n.stats).join(". ")));
   const asc = build.tree.alloc.filter((n) => n.asc && n.type === "Notable");
   const notables = build.tree.order.map((id) => byId.get(id)).filter((n) => n && (n.type === "Notable" || n.type === "Keystone"));
   const quest = build.tree.alloc.filter((n) => n.quest && list(n.stats).length);
@@ -172,47 +175,94 @@ function renderPassives() {
     ...(asc.length ? [el("h3", {}, `Ascendencia: ${build.ascendancy}`), el("ul", {}, asc.map(row))] : []),
     el("h3", {}, "Notables, en orden de subida"), el("ul", {}, notables.map(row)),
     ...(Object.keys(attrs).length ? [el("h3", {}, "Nodos de atributo"), el("p", {}, "Elige " + Object.entries(attrs).map(([k, v]) => `${v} de ${names[k] ?? k}`).join(", ") + ".")] : []),
-    el("h3", {}, "Recompensas de campaña"), el("ul", {}, quest.map((n) => el("li", {}, el("b", {}, n.name), el("p", {}, list(n.stats).join(". "))))),
+    el("h3", {}, "Recompensas de campaña"), el("ul", {}, quest.map((n) => el("li", {}, pic(n), el("b", {}, n.name), el("p", {}, list(n.stats).join(". "))))),
   );
 }
 
+const picture = (art, cls) => (art ? el("img", { src: art.src, alt: "", class: cls }) : null);
+
+/** Deja marcado el botón `b` dentro de `root`. */
+function press(root, b) {
+  for (const o of root.querySelectorAll("[aria-pressed]")) o.setAttribute("aria-pressed", String(o === b));
+}
+
+// Hueco del inventario: columna, fila, ancho y alto en casillas
+const DOLL = {
+  "Weapon 1": [0, 0.6, 2, 4], "Weapon 2": [8, 0.6, 2, 4], Helmet: [4, 0, 2, 2], "Body Armour": [4, 2.2, 2, 3], Amulet: [6.5, 2.2, 1, 1],
+  "Ring 1": [2.5, 3.5, 1, 1], "Ring 2": [6.5, 3.5, 1, 1], Gloves: [1.6, 4.9, 2, 2], Boots: [6.4, 4.9, 2, 2], Belt: [4, 5.5, 2, 1],
+  "Flask 1": [2.1, 7.2, 1, 2], "Charm 1": [3.45, 7.7, 1, 1], "Charm 2": [4.5, 7.7, 1, 1], "Charm 3": [5.55, 7.7, 1, 1], "Flask 2": [6.9, 7.2, 1, 2],
+};
+const EXTRA = { "Flask 1": "Frasco de vida", "Flask 2": "Frasco de maná", "Charm 1": "Amuleto de cinturón 1", "Charm 2": "Amuleto de cinturón 2", "Charm 3": "Amuleto de cinturón 3" };
+const rarity = (g) => (g.unique ? "unique" : g.flask ? "magic" : "rare");
+
 function renderGear() {
-  const card = (g) => {
-    const unique = Boolean(g.unique);
-    const alt = list(g.uniqueAlternatives);
-    return el("article", { class: `item${unique ? " unique" : ""}` },
-      el("header", {}, el("span", {}, SLOT[g.slot] ?? "Joya del árbol"), g.level ? el("span", {}, `Nivel ${g.level}`) : null),
-      el("h3", {}, g.unique ?? g.base), unique ? el("p", { class: "base" }, g.base) : null,
-      el("ul", {},
-        list(g.implicit).map((t) => el("li", { class: "implicit" }, t)),
-        g.anoint ? el("li", {}, `Unción: ${g.anoint.name}`, el("small", {}, list(g.anoint.stats).join(". ")), el("small", {}, "Emociones: " + list(g.anoint.recipe).join(", "))) : null,
-        list(g.mods).map((m) => el("li", { class: !unique && m.priority <= 2 ? "key" : "" }, m.text, m.range && m.range !== m.text ? el("small", {}, `Rango: ${m.range}`) : null)),
-        list(g.runes).map((r) => el("li", { class: "rune" }, `${r.name}: ${r.text}`))),
-      alt.length ? el("p", { class: "alt" }, "Únicos que también encajan: " + alt.map((a) => a.name).join(", ")) : null);
+  const root = $("gear");
+  const pieces = new Map([...build.gear.map((g) => [g.slot, g]), ...list(build.flasks).map((f) => [f.slot, { slot: f.slot, base: f.name, flask: true, implicit: f.effect ? [f.effect] : [] }])]);
+  const slot = (name, at, g) => {
+    const place = at && Object.entries({ left: at[0], top: at[1], width: at[2], height: at[3] }).map(([k, v]) => `${k}:calc(var(--u) * ${v})`).join(";");
+    const label = SLOT[name] ?? EXTRA[name] ?? "Joya del árbol";
+    if (!g) return el("div", { class: "slot", style: place }, el("span", { class: "empty-slot" }, at[2] > 1 ? "Vacío" : ""));
+    const runes = list(g.runes).map((r) => picture(itemArt(r.name)));
+    const b = el("button", { type: "button", class: `slot ${rarity(g)}`, style: place, "aria-pressed": "false", "aria-label": `${label}: ${g.unique ?? g.base}`, title: `${label}: ${g.unique ?? g.base}` },
+      picture(itemArt(g.base, g.unique), "art") ?? el("span", { class: "empty-slot" }, g.unique ?? g.base),
+      runes.length ? el("span", { class: "sockets" }, runes) : null);
+    b.addEventListener("click", () => { press(root, b); $("itemInfo").replaceChildren(itemCard(g, label)); $("itemInfo").scrollTop = 0; });
+    return b;
   };
-  const flasks = list(build.flasks);
-  $("gear").replaceChildren(...build.gear.map(card),
-    flasks.length ? el("article", { class: "item" }, el("header", {}, el("span", {}, "Frascos y charms")), el("ul", {}, flasks.map((f) => el("li", {}, f.name, f.effect ? el("small", {}, f.effect) : null)))) : "");
-  if (!$("gear").previousElementSibling) $("gear").before(el("p", { class: "hint" }, "Son las estadísticas que tienes que buscar en cada pieza, no un objeto exacto. La estrella marca las dos que más aportan: empieza por esas."));
+  const jewels = build.gear.filter((g) => g.node);
+  root.replaceChildren(
+    el("div", { class: "doll" }, Object.entries(DOLL).map(([name, at]) => slot(name, at, pieces.get(name)))),
+    jewels.length ? el("div", { class: "jewel-row" }, el("span", {}, "Joyas del árbol"), jewels.map((g) => slot(g.slot, null, g))) : "");
+  root.querySelector("button.slot")?.click();
+}
+
+function itemCard(g, label) {
+  const alt = list(g.uniqueAlternatives);
+  return el("article", { class: `card ${rarity(g)}` },
+    el("div", { class: "frame" },
+      el("header", {}, el("h2", {}, g.unique ?? g.base), el("p", {}, [g.unique && g.base, label, g.level && `nivel ${g.level}`].filter(Boolean).join(", "))),
+      picture(itemArt(g.base, g.unique), "art"),
+      list(g.implicit).length ? el("ul", {}, list(g.implicit).map((t) => el("li", {}, t))) : null,
+      list(g.mods).length ? el("ul", {}, list(g.mods).map((m) => el("li", { class: !g.unique && m.priority <= 2 ? "key" : "" }, m.text, m.range && m.range !== m.text ? el("small", {}, `Rango: ${m.range}`) : null))) : null,
+      g.anoint ? el("ul", {}, el("li", { class: "anoint" }, `Unción: ${g.anoint.name}`, el("small", {}, list(g.anoint.stats).join(". ")),
+        el("div", {}, list(g.anoint.recipe).map((r) => picture(emotionArt(r)))), el("small", {}, "Emociones: " + list(g.anoint.recipe).join(", ")))) : null,
+      list(g.runes).length ? el("ul", {}, list(g.runes).map((r) => el("li", { class: "rune" }, picture(itemArt(r.name)), el("span", {}, r.text, el("small", {}, r.name))))) : null),
+    g.flask || g.unique ? null : el("p", { class: "note" }, "Busca una pieza con estos mods, no hace falta que sea idéntica. La estrella marca los dos que más aportan."),
+    alt.length ? el("div", { class: "note" }, "Únicos que también encajan", el("ul", { class: "alts" }, alt.map((a) => el("li", {}, picture(itemArt(a.base, a.name)), a.name)))) : null);
 }
 
 function renderSkills() {
   const [main, ...buffs] = build.skills;
-  const gem = (g, first) => el("div", { class: `gem${first ? " main" : ""}` },
-    el("b", {}, g.name, el("small", {}, [first && `Nivel ${g.level}`, first && g.quality ? `calidad ${g.quality}%` : null, g.lineage && "Linaje", g.count && `${g.count} esbirros`].filter(Boolean).join(", "))),
-    el("p", {}, g.desc ?? ""));
+  const root = $("skills");
+  const sub = (g, first) => [first && `Nivel ${g.level}`, first && g.quality ? `calidad ${g.quality}%` : null, g.lineage && "Linaje", g.count && `${g.count} esbirros`].filter(Boolean).join(", ");
+  const gem = (g, lead, first) => {
+    const art = gemArt(g.name);
+    const b = el("button", { type: "button", class: `gem-btn${lead ? " lead" : ""} c-${art?.color ?? "w"}`, "aria-pressed": "false" }, el("i", {}, picture(art)),
+      lead ? el("span", {}, el("b", {}, g.name), el("small", {}, sub(g, first))) : g.name);
+    b.addEventListener("click", () => { press(root, b); $("gemInfo").replaceChildren(gemCard(g, sub(g, first), art)); });
+    return b;
+  };
+  const skill = (s, first) => el("div", { class: "skill" }, gem(s.gems[0], true, first), s.gems.length > 1 ? el("div", { class: "links" }, s.gems.slice(1).map((g) => gem(g))) : null);
   const alts = list(build.alternatives);
-  $("skills").replaceChildren(
+  root.replaceChildren(
     el("section", { class: "group" }, el("h2", {}, "Skill principal"),
-      el("p", { class: "hint" }, build.request.oneSkill ? "Es la única que tienes que pulsar. Las gemas de abajo son permanentes: se activan una vez y reservan Espíritu." : "La skill con la que haces el daño."),
-      main.gems.map((g, i) => gem(g, i === 0))),
+      el("p", { class: "hint" }, build.request.oneSkill ? "Es la única que tienes que pulsar. Las de abajo son permanentes: se activan una vez y reservan Espíritu." : "La skill con la que haces el daño."),
+      skill(main, true)),
     buffs.length ? el("section", { class: "group" }, el("h2", {}, "Efectos permanentes"),
       buffs.some((b) => b.label === "BuffExtra") ? el("p", { class: "hint" }, "Dependen del combate, así que su efecto no está sumado en los números de arriba.") : null,
-      buffs.map((b) => gem(b.gems[0], false))) : "",
+      el("div", { class: "buffs" }, buffs.map((b) => skill(b)))) : "",
     alts.length ? el("section", { class: "group" }, el("h2", {}, "Otras skills que probó"),
       el("p", { class: "hint" }, "Monta la misma idea con otra skill. El porcentaje es su daño frente a la elegida, antes de adaptar árbol y equipo."),
-      el("div", { class: "choices" }, alts.map((a) => el("button", { type: "button", onclick: () => { touched.skill = a.name; update(); generate(); } }, `${a.name} (${Math.round(a.ratio * 100)}%${a.setup ? ", no es de un solo botón" : ""})`)))) : "",
+      el("div", { class: "choices" }, alts.map((a) => el("button", { type: "button", onclick: () => { touched.skill = a.name; update(); generate(); } }, picture(gemArt(a.name)),
+        el("span", {}, a.name, el("small", {}, `${Math.round(a.ratio * 100)}%${a.setup ? ", no es de un solo botón" : ""}`)))))) : "",
   );
+  root.querySelector(".gem-btn").click();
+}
+
+function gemCard(g, sub, art) {
+  return el("article", { class: "card gem" }, el("div", { class: "frame" },
+    el("header", {}, el("h2", {}, g.name), el("p", {}, sub || g.tags || "Support")),
+    picture(art, "art"), sub && g.tags ? el("p", { class: "note" }, g.tags) : null, el("p", { class: "desc" }, g.desc ?? "")));
 }
 
 function renderExport() {
@@ -244,7 +294,7 @@ function tab(name) {
 
 async function init() {
   view = new TreeView($("tree"), $("tip"));
-  $("examples").append(...EXAMPLES.map((t) => el("li", {}, el("button", { type: "button", onclick: () => { $("prompt").value = t; touched = {}; update(); $("go").focus(); } }, t))));
+  $("examples").append(...EXAMPLES.map(([t, asc]) => el("li", {}, el("button", { type: "button", onclick: () => { $("prompt").value = t; touched = {}; update(); $("go").focus(); } }, el("img", { src: ascArt(asc), alt: "" }), el("span", {}, t)))));
   $("form").addEventListener("submit", (e) => { e.preventDefault(); generate(); });
   $("prompt").addEventListener("input", () => { touched = {}; if (catalog) update(); });
   $("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
@@ -260,10 +310,11 @@ async function init() {
   });
   $("foot").textContent = "Cargando los datos del juego";
   try {
+    loadArt().then((art) => view.setArt(art)).catch(() => {}); // sin imágenes la app sigue funcionando
     catalog = JSON.parse(await invoke("catalog"));
     const g = JSON.parse(await invoke("tree"));
     view.setGeometry(g);
-    $("foot").textContent = `Datos del árbol ${g.version.replace("_", ".")} y cálculos de Path of Building Community. Los nombres van en inglés, como en Path of Building. Proyecto de fans, sin relación con Grinding Gear Games.`;
+    $("foot").textContent = `Datos y cálculos de Path of Building (árbol ${g.version.replace("_", ".")}). Proyecto de fans, sin relación con Grinding Gear Games.`;
     update();
   } catch (e) {
     $("foot").textContent = "";
@@ -272,3 +323,4 @@ async function init() {
   }
 }
 init();
+startUpdates(() => busy).catch(() => {});

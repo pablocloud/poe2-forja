@@ -1,6 +1,25 @@
-// Dibuja el árbol de pasivas en un canvas, con zoom, arrastre e información al pasar el ratón.
+// Dibuja el árbol de pasivas en un canvas con los iconos del juego: zoom, arrastre e información al pasar el ratón.
+import { ascArt } from "./art.js";
 
-const R = { Normal: 26, Notable: 44, Keystone: 62, Socket: 42, AscendClassStart: 40, ClassStart: 60 };
+// Diámetro del marco y del icono de cada nodo, en unidades del árbol (los mismos que usa Path of Building)
+const SIZE = { Normal: [108, 74], Notable: [160, 108], Keystone: [240, 164], Socket: [152, 110], AscendClassStart: [100, 0], AscSmall: [160, 74], AscLarge: [200, 108] };
+const sizeOf = (n) => SIZE[n.type === "AscendClassStart" ? n.type : n.asc ? (n.type === "Normal" ? "AscSmall" : "AscLarge") : n.type] ?? SIZE.Normal;
+const KIND = { Normal: "Pasiva", Notable: "Notable", Keystone: "Piedra angular", Socket: "Hueco de joya" };
+const GOLD = "#e9c46f";
+
+const load = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+
+/** Copia oscurecida de una hoja de iconos, para los nodos que la build no coge. */
+function darken(image, shade) {
+  const c = document.createElement("canvas");
+  c.width = image.width; c.height = image.height;
+  const x = c.getContext("2d");
+  x.drawImage(image, 0, 0);
+  x.globalCompositeOperation = "source-atop";
+  x.fillStyle = shade;
+  x.fillRect(0, 0, c.width, c.height);
+  return c;
+}
 
 export class TreeView {
   constructor(canvas, tip) {
@@ -11,23 +30,61 @@ export class TreeView {
     this.on = new Set();
     this.all = new Set();
     this.info = new Map();
+    this.jewels = new Map();
     this.bind();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
   }
 
-  setGeometry(g) {
-    this.nodes = new Map(g.nodes.map(([id, x, y, type, name, stats, asc, quest]) => [id, { id, x, y, type, name, stats, asc, quest }]));
-    this.edges = g.edges.map(([a, b]) => [this.nodes.get(a), this.nodes.get(b)]).filter(([a, b]) => a && b);
+  async setArt(art) {
+    const [nodes, frames, ring] = await Promise.all(["nodes", "frames", "ring"].map((n) => load(`art/${n}.webp`)));
+    if (!nodes || !frames) return;
+    this.art = { icons: art.icons, frames: art.frames, nodes, frameSheet: frames, ring, dim: darken(nodes, "rgba(12,9,8,.62)") };
+    this.draw();
   }
 
-  setBuild(tree, ascendancy, accent) {
+  setGeometry(g) {
+    this.geometry = g;
+    this.nodes = new Map(g.nodes.map(([id, x, y, type, name, stats, asc, quest, icon, orbit, group]) => [id, { id, x, y, type, name, stats, asc, quest, icon, orbit, group }]));
+    // La ascendencia se dibuja en el centro, como en el juego
+    for (const n of this.nodes.values()) {
+      const d = n.asc && g.discs[n.asc];
+      if (d) { n.x -= d[0]; n.y -= d[1]; if (n.group) n.group = [n.group[0] - d[0], n.group[1] - d[1]]; }
+    }
+    this.edges = g.edges.map(([a, b, bend]) => this.edge(this.nodes.get(a), this.nodes.get(b), bend)).filter(Boolean);
+  }
+
+  /** Une dos nodos con una recta o con el arco de su órbita. */
+  edge(a, b, bend) {
+    if (!a || !b) return null;
+    const arc = (cx, cy, r) => {
+      const from = Math.atan2(a.y - cy, a.x - cx), to = Math.atan2(b.y - cy, b.x - cx);
+      const turn = ((to - from) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+      return { a, b, cx, cy, r, from, to, back: turn < 0 };
+    };
+    if (bend) {
+      const r = this.geometry.orbits[Math.abs(bend)], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (r && d < r * 2) {
+        const p = Math.sqrt(r * r - (d * d) / 4) * Math.sign(bend);
+        return arc(a.x + dx / 2 + (p * dy) / d, a.y + dy / 2 - (p * dx) / d, r);
+      }
+    } else if (a.orbit && a.orbit === b.orbit && a.group && b.group && a.group[0] === b.group[0] && a.group[1] === b.group[1]) {
+      return arc(a.group[0], a.group[1], this.geometry.orbits[a.orbit]);
+    }
+    return { a, b };
+  }
+
+  setBuild(tree, ascendancy, jewels) {
     this.info = new Map(tree.alloc.map((n) => [n.id, n]));
     this.all = new Set(tree.alloc.filter((n) => !n.quest).map((n) => n.id));
     this.ascendancy = ascendancy;
-    this.accent = accent;
-    this.visible = [...this.nodes.values()].filter((n) => (!n.asc || n.asc === ascendancy) && !n.quest);
-    this.shownEdges = this.edges.filter(([a, b]) => (!a.asc || a.asc === ascendancy) && !a.quest && !b.quest);
+    this.visible = [...this.nodes.values()].filter((n) => (!n.asc || n.asc === ascendancy) && !n.quest && n.type !== "ClassStart" && n.type !== "Mastery");
+    this.shownEdges = this.edges.filter(({ a, b }) => (!a.asc || a.asc === ascendancy) && !a.quest && !b.quest);
     this.fitted = false;
+    this.pulse = null;
+    this.portrait = null;
+    load(ascArt(ascendancy)).then((i) => { if (this.ascendancy === ascendancy) { this.portrait = i; this.draw(); } });
+    this.jewels = new Map();
+    for (const [id, j] of jewels) load(j.src).then((image) => { if (image) { this.jewels.set(id, { ...j, image }); this.draw(); } });
   }
 
   show(on) {
@@ -36,12 +93,12 @@ export class TreeView {
   }
 
   fit() {
-    const pts = [...this.all].map((id) => this.nodes.get(id)).filter((n) => n && !n.asc);
+    const pts = [...this.all].map((id) => this.nodes.get(id)).filter(Boolean);
     const box = this.canvas.parentElement.getBoundingClientRect();
     if (!pts.length || !box.width) return;
     const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const k = Math.min(box.width / (x1 - x0 + 1400), (box.height - 60) / (y1 - y0 + 1400));
+    const [x0, x1, y0, y1] = [Math.min(-1500, ...xs), Math.max(1500, ...xs), Math.min(-1500, ...ys), Math.max(1500, ...ys)];
+    const k = Math.min(box.width / (x1 - x0 + 700), (box.height - 60) / (y1 - y0 + 1100));
     this.view = { k, x: box.width / 2 - ((x0 + x1) / 2) * k, y: (box.height - 60) / 2 - ((y0 + y1) / 2) * k };
     this.fitted = true;
     this.draw();
@@ -50,7 +107,7 @@ export class TreeView {
   focus(id) {
     const n = this.nodes.get(id), box = this.canvas.getBoundingClientRect();
     if (!n) return;
-    const k = Math.max(this.view.k, 0.14);
+    const k = Math.max(this.view.k, 0.24);
     this.view = { k, x: box.width / 2 - n.x * k, y: box.height / 2 - n.y * k };
     this.pulse = id;
     this.draw();
@@ -74,43 +131,102 @@ export class TreeView {
 
   paint() {
     if (!this.visible) return;
-    const { ctx, view, accent } = this, dpr = window.devicePixelRatio || 1;
+    const { ctx, view } = this, dpr = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(view.k * dpr, 0, 0, view.k * dpr, view.x * dpr, view.y * dpr);
-    const min = 1 / view.k; // un píxel en pantalla
+    const px = 1 / view.k; // un píxel en pantalla
+    const pad = 200, L = -view.x * px - pad, T = -view.y * px - pad;
+    const R = L + (this.canvas.width / dpr) * px + pad * 2, B = T + (this.canvas.height / dpr) * px + pad * 2;
+    const inside = (n) => n.x > L && n.x < R && n.y > T && n.y < B;
+
+    // Centro: retrato de la ascendencia y anillo
+    if (this.portrait) {
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(this.portrait, -1500, -1500, 3000, 3000);
+      ctx.globalAlpha = 1;
+    }
+    if (this.art?.ring) ctx.drawImage(this.art.ring, -2000, -2000, 4000, 4000);
+
     const lines = (test, color, width) => {
       ctx.beginPath();
-      for (const [a, b] of this.shownEdges) if (test(a, b)) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
-      ctx.strokeStyle = color; ctx.lineWidth = Math.max(width, min * (width / 12)); ctx.stroke();
+      for (const e of this.shownEdges) {
+        const { a, b } = e;
+        if (!test(a, b) || (!inside(a) && !inside(b))) continue;
+        ctx.moveTo(a.x, a.y);
+        if (e.r) ctx.arc(e.cx, e.cy, e.r, e.from, e.to, e.back);
+        else ctx.lineTo(b.x, b.y);
+      }
+      ctx.strokeStyle = color; ctx.lineWidth = Math.max(width, px * (width / 11)); ctx.stroke();
     };
     const planned = (a, b) => this.all.has(a.id) && this.all.has(b.id);
     const taken = (a, b) => this.on.has(a.id) && this.on.has(b.id);
-    lines((a, b) => !planned(a, b), "#2b3538", 8);
-    lines((a, b) => planned(a, b) && !taken(a, b), "#5f7069", 14);
-    lines(taken, accent, 22);
-    const dots = (test, fill, grow = 1, stroke) => {
-      ctx.beginPath();
-      for (const n of this.visible) {
-        if (n.type === "ClassStart" || !test(n)) continue;
-        const r = Math.max((R[n.type] || 26) * grow, min * (grow > 1 ? 2.2 : 0.7));
-        ctx.moveTo(n.x + r, n.y); ctx.arc(n.x, n.y, r, 0, 7);
-      }
-      ctx.fillStyle = fill; ctx.fill();
-      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(10, min); ctx.stroke(); }
-    };
-    dots((n) => !this.all.has(n.id), "#3b484b");
-    dots((n) => this.all.has(n.id) && !this.on.has(n.id), "#14181b", 1.2, "#8fa39b");
-    dots((n) => this.on.has(n.id) && (n.type === "Normal" || n.type === "AscendClassStart"), accent, 1.25);
-    dots((n) => this.on.has(n.id) && n.type !== "Normal" && n.type !== "AscendClassStart", "#e2b45c", 1.45, "#14181b");
+    lines((a, b) => !planned(a, b), "#3d3428", 7);
+    lines((a, b) => planned(a, b) && !taken(a, b), "#8a7650", 13);
+    lines(taken, "rgba(233,170,70,.28)", 44);
+    lines(taken, GOLD, 16);
+
+    const shown = this.visible.filter(inside);
+    if (!this.art || view.k < 0.09) this.dots(shown, px);
+    // De lejos se siguen viendo los iconos de los nodos importantes de la build
+    if (this.art) for (const n of shown) {
+      const mine = this.all.has(n.id);
+      if (view.k >= 0.09) this.icon(n, mine, 1);
+      else if (mine && n.type !== "Normal" && n.type !== "AscendClassStart") this.icon(n, mine, Math.min(3, 0.17 / view.k));
+    }
     if (this.pulse) {
       const n = this.nodes.get(this.pulse);
-      ctx.beginPath(); ctx.arc(n.x, n.y, 110, 0, 7); ctx.strokeStyle = "#e6ebe8"; ctx.lineWidth = Math.max(10, 2 * min); ctx.stroke();
+      ctx.beginPath(); ctx.arc(n.x, n.y, sizeOf(n)[0] * 0.62, 0, 7);
+      ctx.strokeStyle = "#fff3d6"; ctx.lineWidth = Math.max(5, 2 * px); ctx.stroke();
     }
   }
 
+  dots(nodes, px) {
+    const { ctx } = this;
+    const pass = (test, fill, grow, least) => {
+      ctx.beginPath();
+      for (const n of nodes) {
+        if (!test(n)) continue;
+        const r = Math.max(sizeOf(n)[0] * 0.3 * grow, px * least);
+        ctx.moveTo(n.x + r, n.y); ctx.arc(n.x, n.y, r, 0, 7);
+      }
+      ctx.fillStyle = fill; ctx.fill();
+    };
+    pass((n) => !this.all.has(n.id), "#51463a", 1, 0.6);
+    pass((n) => this.all.has(n.id) && !this.on.has(n.id), "#a08a5e", 1.2, 1.8);
+    pass((n) => this.on.has(n.id), GOLD, 1.3, 2.3);
+  }
+
+  icon(n, mine, grow) {
+    const { ctx, art } = this;
+    const taken = this.on.has(n.id);
+    const own = this.info.get(n.id);
+    const big = n.type !== "Normal" && n.type !== "AscendClassStart";
+    const [frame, inner] = sizeOf(n).map((v) => v * grow);
+    if (taken) {
+      ctx.beginPath(); ctx.arc(n.x, n.y, frame * 0.56, 0, 7);
+      ctx.fillStyle = "rgba(240,180,80,.2)"; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(n.x, n.y, frame * 0.36, 0, 7); ctx.fillStyle = "#0e0b09"; ctx.fill();
+    const at = art.icons.index[own?.icon ?? n.icon];
+    const { cols, cell } = art.icons;
+    if (n.type !== "Socket" && inner && at !== undefined) {
+      ctx.globalAlpha = mine && !taken ? 0.7 : 1;
+      ctx.drawImage(mine ? art.nodes : art.dim, (at % cols) * cell, Math.floor(at / cols) * cell, cell, cell, n.x - inner / 2, n.y - inner / 2, inner, inner);
+      ctx.globalAlpha = 1;
+    }
+    const state = taken ? "alloc" : "unalloc";
+    const f = art.frames.index[n.asc ? `${n.asc}:${big ? "Large" : "Small"}:${state}` : `${n.type}:${state}`] ?? art.frames.index[`Normal:${state}`];
+    if (f !== undefined) {
+      const c = art.frames.cell;
+      ctx.drawImage(art.frameSheet, (f % art.frames.cols) * c, Math.floor(f / art.frames.cols) * c, c, c, n.x - frame / 2, n.y - frame / 2, frame, frame);
+    }
+    const jewel = this.jewels.get(n.id);
+    if (jewel && taken) ctx.drawImage(jewel.image, n.x - inner / 2, n.y - inner / 2, inner, inner);
+  }
+
   zoom(f, cx, cy) {
-    const v = this.view, k = Math.min(0.6, Math.max(0.015, v.k * f));
+    const v = this.view, k = Math.min(1.4, Math.max(0.015, v.k * f));
     v.x = cx - ((cx - v.x) * k) / v.k;
     v.y = cy - ((cy - v.y) * k) / v.k;
     v.k = k;
@@ -138,17 +254,21 @@ export class TreeView {
   hover(px, py) {
     if (!this.visible) return;
     const x = (px - this.view.x) / this.view.k, y = (py - this.view.y) / this.view.k;
-    let best = null, bd = Math.max(70, 9 / this.view.k) ** 2;
+    let best = null, bd = Math.max(50, 9 / this.view.k) ** 2;
     for (const n of this.visible) {
       const d = (n.x - x) ** 2 + (n.y - y) ** 2;
-      if (d < bd && n.type !== "ClassStart") { bd = d; best = n; }
+      if (d < bd) { bd = d; best = n; }
     }
     this.tip.hidden = !best;
     if (!best) return;
-    const own = this.info.get(best.id);
-    const b = document.createElement("b");
-    b.textContent = own?.name || best.name;
-    this.tip.replaceChildren(b, ...(own?.stats ?? best.stats).map((s) => Object.assign(document.createElement("div"), { textContent: s })));
+    const own = this.info.get(best.id), jewel = this.jewels.get(best.id);
+    const add = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+    this.tip.className = `tip ${best.type === "Normal" ? "" : "big"}`;
+    this.tip.replaceChildren(
+      add("b", "", own?.name || best.name),
+      add("small", "", [best.asc ? "Ascendencia" : KIND[best.type], !own && "fuera de la build"].filter(Boolean).join(", ")),
+      ...(jewel ? [add("div", "", `Joya: ${jewel.name}`)] : []),
+      ...(own?.stats ?? best.stats).map((s) => add("div", "", s)));
     const box = this.canvas.getBoundingClientRect();
     this.tip.style.left = Math.min(px + 16, box.width - this.tip.offsetWidth - 8) + "px";
     this.tip.style.top = Math.min(py + 16, box.height - this.tip.offsetHeight - 8) + "px";
