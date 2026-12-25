@@ -19,7 +19,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZFOUEyQUVFOTU5RDgyMzAKUldRd2dwMlY3aXFhL3RWWG5MUmNyYk5oUnFhd0pjTjBCOXVVMnRvaVIzbkZ0Zm1ZbXBWTk1kaXAK",
       "endpoints": ["https://github.com/pablocloud/poe2-forja/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
