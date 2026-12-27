@@ -15,6 +15,12 @@
       "allow": [
         {
           "url": "https://github.com/pablocloud/poe2-forja/releases*"
+        },
+        {
+          "url": "https://www.paypal.com/paypalme/PabloVerdugo168"
+        },
+        {
+          "url": "https://discord.com/channels/@me"
         }
       ]
     }

@@ -7,6 +7,7 @@ import { movedPath, nameOf, saveAs, saveOver, setupLibrary } from "./library.js"
 import * as game from "./game.js";
 import { LANGUAGES, language, loadGameTexts, other, setLanguage, t, terr, tn, translatePage } from "./i18n.js";
 import { setupSelects } from "./select.js";
+import { startSupport } from "./support.js";
 import { refreshUpdateTexts, startUpdates } from "./updates.js";
 
 const tauri = window.__TAURI__;
@@ -665,4 +666,5 @@ async function init() {
   }
 }
 init();
+startSupport();
 startUpdates(() => busy).catch(() => {});

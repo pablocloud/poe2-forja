@@ -67,7 +67,7 @@
   <ul id="examples"></ul>
 </section>
 <footer>
-  <span id="foot"></span>
+  <span class="ver"><button type="button" class="pay" id="donate"><i aria-hidden="true">♥</i> Donar</button><button type="button" id="report">Fallos y sugerencias</button><span id="foot"></span></span>
   <span class="ver"><label>Idioma<select id="language"></select></label><span id="updateStatus" role="status"></span><button type="button" class="link" id="checkUpdate">Buscar actualizaciones</button><button type="button" class="link" id="showNews">Novedades</button>
     <label><input type="checkbox" id="autoUpdate"> Automáticas</label></span>
 </footer>
@@ -106,6 +106,18 @@
     <p class="error" id="placeError" role="alert" hidden></p>
     <div class="actions"><button type="submit" class="primary" id="placeOk"></button><button type="button" id="placeCancel">Cancelar</button></div>
   </form>
+</dialog>
+<dialog id="contact" aria-labelledby="contactTitle">
+  <h2 id="contactTitle">¿Algo falla o te gustaría algo más?</h2>
+  <p>Mándame un mensaje por Discord. Si es un fallo, cuéntame qué hacías, qué ha pasado y qué versión de la app usas. Si es una idea, qué te gustaría que hiciera.</p>
+  <p class="handle"><span>Usuario de Discord</span><b id="contactUser"></b></p>
+  <p>Si Discord no te deja escribirme, mándame antes una solicitud de amistad con ese nombre.</p>
+  <p id="contactStatus" role="status"></p>
+  <div class="actions">
+    <button type="button" class="primary" id="contactCopy">Copiar usuario</button>
+    <button type="button" id="contactOpen">Abrir Discord</button>
+    <button type="button" id="contactClose">Cerrar</button>
+  </div>
 </dialog>
 <dialog id="ask" aria-labelledby="askTitle">
   <form method="dialog">

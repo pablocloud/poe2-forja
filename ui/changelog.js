@@ -3,6 +3,17 @@
 // `npm version` no deja publicar una versión sin su entrada: ponla la primera, pensando en quien usa la app.
 export const CHANGES = [
   {
+    version: "1.4.0",
+    news: [
+      ["Fallos y sugerencias", "Si algo no va o te gustaría algo más en la app, pulsa «Fallos y sugerencias», abajo a la izquierda, y escríbeme por Discord."],
+      ["Donativos", "Si la app te sirve y quieres apoyarla, tienes el botón «Donar» al lado."],
+    ],
+    en: [
+      ["Bugs and suggestions", "If something is broken or you'd like something added, press “Bugs and suggestions” at the bottom left and message me on Discord."],
+      ["Donations", "If you find the app useful and want to support it, the “Donate” button is next to it."],
+    ],
+  },
+  {
     version: "1.3.0",
     news: [
       ["Builds con mucho más daño", "El árbol y el equipo ya no se van a defensa cuando tienes aguante de sobra: esos puntos van a daño. Vuelve a montar tus builds para notarlo."],

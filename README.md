@@ -9,6 +9,9 @@
 [![Última versión](https://img.shields.io/github/v/release/pablocloud/poe2-forja?label=versi%C3%B3n&color=c88d34)](https://github.com/pablocloud/poe2-forja/releases/latest)
 [![Descargas](https://img.shields.io/github/downloads/pablocloud/poe2-forja/total?label=descargas&color=c88d34)](https://github.com/pablocloud/poe2-forja/releases)
 
+[![Donar con PayPal](https://img.shields.io/badge/Donar-PayPal-c88d34?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/paypalme/PabloVerdugo168)
+[![Fallos y sugerencias por Discord: mundosvt](https://img.shields.io/badge/Fallos_y_sugerencias-Discord%3A_mundosvt-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.com/channels/@me)
+
 [**Descargar para Windows**](https://github.com/pablocloud/poe2-forja/releases/latest/download/PoE2-Forja-Windows-Setup.exe) ·
 [**Mac**](https://github.com/pablocloud/poe2-forja/releases/latest/download/PoE2-Forja-macOS.dmg) ·
 [**Linux**](#descargar)
@@ -82,7 +85,7 @@ Después se actualiza sola: te avisa cuando hay una versión nueva y la instala 
 - La build es buena y coherente, pero no la mejor posible: la app no prueba todas las combinaciones.
 - No mira precios. El presupuesto limita la calidad del equipo y las gemas.
 
-¿Algo falla o echas algo en falta? [Cuéntalo aquí](https://github.com/pablocloud/poe2-forja/issues).
+¿Algo falla o te gustaría algo más en la app? Escribe por Discord a **mundosvt** o [cuéntalo aquí](https://github.com/pablocloud/poe2-forja/issues).
 
 <details>
 <summary>¿Dónde se guardan mis builds?</summary>
