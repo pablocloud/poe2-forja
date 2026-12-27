@@ -2,7 +2,7 @@ import { parseRequest, LABELS } from "./parse.js";
 import { TreeView } from "./tree.js";
 import { ascArt, emotionArt, gemArt, itemArt, loadArt, passiveStyle } from "./art.js";
 import { $, confirmBox, el, list, picture, plain } from "./dom.js";
-import { itemEditor } from "./edit.js";
+import { itemEditor, propList } from "./edit.js";
 import { movedPath, nameOf, saveAs, saveOver, setupLibrary } from "./library.js";
 import * as game from "./game.js";
 import { LANGUAGES, language, loadGameTexts, other, setLanguage, t, terr, tn, translatePage } from "./i18n.js";
@@ -467,7 +467,23 @@ function renderGear() {
     el("div", { class: "doll" }, Object.entries(DOLL).map(([name, at]) => slot(name, at, pieces.get(name)))),
     jewels.length ? el("div", { class: "jewel-row" }, el("span", {}, t("Joyas del árbol")), jewels.map((g) => slot(g.slot, null, g))) : "");
   const open = slotOpen && pieces.has(slotOpen) && !pieces.get(slotOpen).empty ? root.querySelector(`[data-slot="${slotOpen}"]`) : root.querySelector("button.rare, button.unique, button.magic");
+  if (!root.hidden) completeProps();
   if (open) open.click(); else $("itemInfo").replaceChildren(el("p", { class: "note" }, t("Pulsa un hueco para poner una pieza.")));
+}
+
+let completing = null;
+/** Las builds guardadas con versiones antiguas no traen las propiedades de cada pieza: se piden al motor. */
+async function completeProps() {
+  const about = build, pieces = [...build.gear, ...list(build.flasks)].filter((g) => !g.empty);
+  if (completing === about || busy || pieces.every((g) => g.props)) return;
+  completing = about;
+  try {
+    const r = JSON.parse(await invoke("open_build", { build: JSON.stringify(about) }));
+    if (r.error) return;
+    const now = new Map([...r.gear, ...list(r.flasks)].map((g) => [g.slot, g]));
+    for (const g of pieces) g.props = now.get(g.slot)?.props ?? [];
+    if (about === build && !document.querySelector("#itemInfo .editor")) renderGear();
+  } catch { /* la ficha se queda como estaba */ }
 }
 
 let editorTurn = 0;
@@ -496,8 +512,9 @@ function itemCard(g, label) {
   const alt = list(g.uniqueAlternatives);
   return el("article", { class: `card ${rarity(g)}` },
     el("div", { class: "frame" },
-      el("header", {}, el("h2", {}, itemName(g)), el("p", {}, [g.unique && game.name("item", g.base), label, g.level && t("nivel {0}", g.level)].filter(Boolean).join(", "))),
+      el("header", {}, el("h2", {}, itemName(g)), el("p", {}, [g.unique && game.name("item", g.base), label, !g.props && g.level && t("nivel {0}", g.level)].filter(Boolean).join(", "))),
       picture(itemArt(g.base, g.unique), "art"),
+      propList(g.props),
       list(g.implicit).length ? el("ul", {}, game.lines(list(g.implicit)).map((text) => el("li", {}, text))) : null,
       list(g.mods).length ? el("ul", {}, (g.unique ? game.lines(list(g.mods).map((m) => m.text)).map((text) => ({ text })) : list(g.mods).map((m) => ({ ...m, text: game.line(m.text), range: m.range && game.line(m.range) })))
         .map((m) => el("li", { class: m.priority <= 2 ? "key" : "" }, m.text, !g.edited && m.range && m.range !== m.text ? el("small", {}, t("Rango: {0}", m.range)) : null))) : null,
@@ -576,6 +593,7 @@ function tab(name) {
   for (const b of $("tabs").children) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const p of document.querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== name;
   if (name === "tree") view.resize();
+  if (name === "gear") completeProps();
 }
 
 // ---------------------------------------------------------------- arranque

@@ -1,7 +1,7 @@
 // Editor de una pieza de equipo: base, mods con su nivel y su valor, runas y unción.
 import { itemArt } from "./art.js";
 import * as game from "./game.js";
-import { t, tn } from "./i18n.js";
+import { language, t, tn } from "./i18n.js";
 import { LABELS } from "./parse.js";
 import { el, list, picture, plain } from "./dom.js";
 
@@ -17,6 +17,24 @@ const hasRange = (tier) => tier.ranges.some((r) => r.search(RANGE) >= 0);
 // Tipos de arma y de escudo de Path of Building
 const TYPES = { ...LABELS.weapon, Sceptre: "Cetro", Quiver: "Carcaj", Focus: "Foco", Buckler: "Broquel", Targe: "Targe", "Tower Shield": "Escudo torre", "Crest Shield": "Escudo heráldico" };
 const KIND = { Prefix: "prefijo", Suffix: "sufijo" };
+
+const PROPS = {
+  quality: "Calidad: +{0}%", Physical: "Daño físico: {0}-{1}", Fire: "Daño de fuego: {0}-{1}", Cold: "Daño de hielo: {0}-{1}", Lightning: "Daño de rayo: {0}-{1}", Chaos: "Daño de caos: {0}-{1}",
+  crit: "Probabilidad de impacto crítico: {0}%", speed: "Ataques por segundo: {0}", reload: "Tiempo de recarga: {0} s", dps: "DPS del arma: {0}",
+  block: "Probabilidad de bloqueo: {0}%", Armour: "Armadura: {0}", Evasion: "Evasión: {0}", EnergyShield: "Escudo de energía: {0}", Ward: "Barrera rúnica: {0}", spirit: "Espíritu: {0}",
+  life: "Recupera {0} de vida en {1} segundos", mana: "Recupera {0} de maná en {1} segundos", lasts: "Dura {0} segundos", charges: "Consume {0} de {1} cargas al usarse",
+};
+const MAIN = new Set(["Armour", "Evasion", "EnergyShield", "Ward", "block", "dps", "spirit", "life", "mana", "buff"]);
+
+/** Las propiedades de una pieza (armadura, daño, cargas…), con lo principal destacado. */
+export function propList(props) {
+  const text = (p) => {
+    if (p.id === "buff") return game.line(p.values[0]);
+    if (p.id !== "requires") return t(PROPS[p.id], ...list(p.values).map((v) => v.toLocaleString(language())));
+    return t("Requiere {0}", [p.level > 1 && t("nivel {0}", p.level), p.str && `${p.str} ${t("Fue")}`, p.dex && `${p.dex} ${t("Des")}`, p.int && `${p.int} ${t("Int")}`].filter(Boolean).join(", "));
+  };
+  return list(props).length ? el("ul", { class: "props" }, list(props).map((p) => el("li", { class: MAIN.has(p.id) ? "main" : "" }, text(p)))) : null;
+}
 
 /** De los mods que lleva la pieza, los que también pueden salir en la base de `families`. */
 export function keepMods(mods, families, roll) {
@@ -91,7 +109,8 @@ export async function itemEditor({ slot, label, load, apply, close }) {
 
   function rare() {
     const byType = options.bases.reduce((m, b) => m.set(b.type, [...(m.get(b.type) ?? []), b]), new Map());
-    const option = (b) => el("option", { value: b.id, "data-art": itemArt(b.name)?.src, "data-alt": game.otherName("item", b.name), selected: b.id === options.base }, `${game.name("item", b.name)}${b.level ? `, ${t("nivel {0}", b.level)}` : ""}`);
+    const twins = (b) => options.bases.filter((x) => x.name === b.name).length > 1; // mismo nombre, otro implícito
+    const option = (b) => el("option", { value: b.id, "data-art": itemArt(b.name)?.src, "data-alt": game.otherName("item", b.name), selected: b.id === options.base }, `${game.name("item", b.name)}${b.level ? `, ${t("nivel {0}", b.level)}` : ""}${b.implicit && twins(b) ? `, ${game.lines(b.implicit.split("\n")).join(". ")}` : ""}`);
     const base = options.bases.find((b) => b.id === options.base);
     const groups = new Set(mods.map((m) => m.family?.group));
     const custom = el("input", { type: "text", placeholder: game.line("+50 to maximum Life"), "aria-label": t("Mod, como sale en el juego") });
@@ -101,6 +120,7 @@ export async function itemEditor({ slot, label, load, apply, close }) {
     return [
       el("label", {}, t("Base"), el("select", { onchange: (e) => changeBase(e.target.value) }, byType.size > 1 ? [...byType].map(([type, l]) => el("optgroup", { label: t(TYPES[type] ?? type) }, l.map(option))) : options.bases.map(option))),
       base?.implicit ? el("p", { class: "note" }, game.lines(base.implicit.split("\n")).join(". ")) : null,
+      propList(options.props),
       el("h3", {}, t("Mods")),
       el("ul", { class: "mods" }, mods.map(modRow)),
       Object.entries(KIND).map(([type, name]) => {
@@ -135,7 +155,7 @@ export async function itemEditor({ slot, label, load, apply, close }) {
       el("h2", {}, label),
       kinds.length > 1 ? el("div", { class: "seg" }, kinds.map(([v, text]) => el("button", { type: "button", "aria-pressed": String(v === asUnique), onclick: () => { asUnique = v; draw(); } }, text))) : null,
       asUnique ? uniques() : rare(),
-      el("div", { class: "actions" }, ok, asUnique || magic ? null : auto, el("button", { type: "button", class: "link", onclick: close }, t("Cancelar"))),
+      el("div", { class: "actions" }, ok, asUnique ? null : auto, el("button", { type: "button", class: "link", onclick: close }, t("Cancelar"))),
     ].flat(3).filter(Boolean));
     if (scroll) root.parentElement.scrollTop = scroll;
   }

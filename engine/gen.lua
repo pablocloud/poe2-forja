@@ -1240,15 +1240,27 @@ local function bestByLevel(kind, filter)
 	return best
 end
 
+-- The calculator gives these no value, so they are chosen by hand: how much they recover and how often they can be used.
+local MAGIC_MODS = { Flask = { "FlaskIncreasedRecoveryAmount", "FlaskGainChargePerMinute" }, Charm = { "CharmGuardWhileActive", "FlaskChargesUsed" } }
+
+local function magicMods(base)
+	local out = {}
+	for _, group in ipairs(MAGIC_MODS[base.type]) do
+		for _, m in ipairs(modPool(base, base.type)) do if m.group == group then t_insert(out, m) break end end
+	end
+	return out
+end
+
 local FLASK_SLOTS = { "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3" }
 
 local function flasks()
 	local function put(slot, b)
 		if not b then return end
-		local item = makeItem(b, {})
+		local mods = magicMods(b)
+		local item = makeItem(b, mods)
 		if not item then return end
 		pcall(equip, slot, item)
-		M.picks[slot] = { base = b, mods = {} }
+		M.picks[slot] = { base = b, mods = mods }
 		return true
 	end
 	for _, d in ipairs { { "Flask 1", "Life" }, { "Flask 2", "Mana" } } do
@@ -1316,10 +1328,54 @@ local function gemInfo(g)
 		lineage = d and hasTag(d, "Lineage") or nil, count = (g.count or 1) > 1 and g.count or nil }
 end
 
+-- Numbers of the item itself, as the game shows them above its mods. The interface puts the words.
+local function itemProps(it)
+	local out, base = {}, it.base
+	local function num(v) return m_floor(v * 100 + 0.5) / 100 end
+	local function add(id, ...)
+		local e = { id = id, values = { ... } }
+		for i, v in ipairs(e.values) do if type(v) == "number" then e.values[i] = num(v) end end
+		t_insert(out, e)
+	end
+	if (it.quality or 0) > 0 then add("quality", it.quality) end
+	local w = base.weapon and it.weaponData and it.weaponData[1]
+	if w then
+		for _, d in ipairs { "Physical", "Fire", "Cold", "Lightning", "Chaos" } do
+			if (w[d .. "Max"] or 0) > 0 then add(d, m_floor((w[d .. "Min"] or 0) + 0.5), m_floor(w[d .. "Max"] + 0.5)) end
+		end
+		if (w.CritChance or 0) > 0 then add("crit", w.CritChance) end
+		if (w.AttackRate or 0) > 0 then add("speed", w.AttackRate) end
+		if (w.ReloadTime or 0) > 0 then add("reload", w.ReloadTime) end
+		if (w.TotalDPS or 0) > 0 then add("dps", m_floor(w.TotalDPS + 0.5)) end
+	end
+	local a = base.armour and it.armourData
+	if a then
+		if (a.BlockChance or 0) > 0 then add("block", a.BlockChance) end
+		for _, d in ipairs { "Armour", "Evasion", "EnergyShield", "Ward" } do if (a[d] or 0) > 0 then add(d, m_floor(a[d] + 0.5)) end end
+	end
+	if (it.spiritValue or 0) > 0 then add("spirit", it.spiritValue) end
+	local f = base.flask and it.flaskData
+	if f then
+		if (f.lifeTotal or 0) > 0 then add("life", m_floor(f.lifeTotal + 0.5), f.duration) end
+		if (f.manaTotal or 0) > 0 then add("mana", m_floor(f.manaTotal + 0.5), f.duration) end
+	end
+	local c = base.charm and it.charmData
+	if c then
+		for _, l in ipairs(base.charm.buff or {}) do add("buff", l) end
+		if (c.duration or 0) > 0 then add("lasts", c.duration) end
+	end
+	local charges = f or c
+	if charges and charges.chargesMax then add("charges", charges.chargesUsed, charges.chargesMax) end
+	local r = it.requirements or {}
+	local need = { id = "requires", level = r.level or base.req and base.req.level or 0, str = r.strMod or r.str, dex = r.dexMod or r.dex, int = r.intMod or r.int }
+	if need.level > 1 or (need.str or 0) + (need.dex or 0) + (need.int or 0) > 0 then t_insert(out, need) end
+	return out
+end
+
 local function itemInfo(slot)
 	local it, pick = equipped(slot), M.picks[slot]
 	if not it then return end
-	local out = { slot = slot, base = it.baseName, type = it.base.type, level = it.base.req and it.base.req.level, implicit = {}, mods = {}, runes = {}, edited = pick and pick.edited }
+	local out = { slot = slot, base = it.baseName, type = it.base.type, level = it.base.req and it.base.req.level, implicit = {}, mods = {}, runes = {}, edited = pick and pick.edited, props = itemProps(it) }
 	if pick and pick.unique then
 		out.unique = it.title or it.name
 		for _, l in ipairs(it.implicitModLines) do if it:GetModLineVariantCount(l) > 0 then t_insert(out.implicit, plain(itemLib.formatModLine(l))) end end
@@ -1571,10 +1627,12 @@ local function editBases(slot)
 	local out, seen = {}, {}
 	for _, t in ipairs(editTypes(slot)) do
 		for _, b in ipairs(basesByType[t] or {}) do
-			if usableBase(b) and not seen[b.name] then
+			-- some bases share their name and differ in their implicit
+			local key = b.name .. "|" .. (b.implicit or "")
+			if usableBase(b) and not seen[key] then
 				local item = makeItem(b, {})
 				if item and build.itemsTab:IsItemValidForSlot(item, slot) then
-					seen[b.name] = true
+					seen[key] = true
 					t_insert(out, b)
 				end
 			end
@@ -1630,6 +1688,7 @@ function M.options(q)
 		r.base = base.id
 		r.mods = editMods(base, source)
 		local item = makeItem(base, {})
+		r.props = itemProps(item)
 		local ok, valid = pcall(function() return build.itemsTab:GetValidRunesForItem(item) end)
 		r.sockets = (base.weapon or base.armour) and base.socketLimit or 0
 		if ok and r.sockets > 0 then
@@ -1766,6 +1825,10 @@ function EDIT.craft(op)
 	local base, old = data.itemBases[op.base], M.picks[op.slot]
 	if not base then error("BAD_ITEM", 0) end
 	local source, limit = modSource(op.slot)
+	if MAGIC_MODS[base.type] then
+		local chosen = magicMods(base)
+		return putOn(op.slot, makeItem(base, chosen), { base = base, mods = chosen })
+	end
 	local item, _, mods = craft(op.slot, base, source, limit, limit)
 	if not item then error("BAD_ITEM", 0) end
 	local anointed = base.type == "Amulet" and old and old.anoint or nil

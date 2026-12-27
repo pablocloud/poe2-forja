@@ -3,6 +3,17 @@
 // `npm version` no deja publicar una versión sin su entrada: ponla la primera, pensando en quien usa la app.
 export const CHANGES = [
   {
+    version: "1.5.0",
+    news: [
+      ["Las piezas lo enseñan todo", "Armadura, evasión, escudo de energía, bloqueo, daño y velocidad del arma, calidad y requisitos salen en la ficha, como en el juego."],
+      ["Frascos y viales completos", "Ves cuánto recuperan, cuánto duran, qué hacen y sus cargas. Las builds nuevas también eligen sus mods."],
+    ],
+    en: [
+      ["Items show everything", "Armour, evasion, energy shield, block, weapon damage and speed, quality and requirements are on the item card, as in the game."],
+      ["Complete flasks and charms", "See how much they recover, how long they last, what they do and their charges. New builds also pick their mods."],
+    ],
+  },
+  {
     version: "1.4.0",
     news: [
       ["Fallos y sugerencias", "Si algo no va o te gustaría algo más en la app, pulsa «Fallos y sugerencias», abajo a la izquierda, y escríbeme por Discord."],

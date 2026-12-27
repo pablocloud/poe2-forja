@@ -20,6 +20,7 @@ test("todos los textos de la app están en inglés", () => {
     for (const m of code.matchAll(new RegExp(`\\btn\\([^"]*?${text}, ${text}`, "g"))) { keys.add(m[1]); keys.add(m[2]); }
     // Tablas de textos que se traducen al enseñarlos
     for (const m of code.matchAll(/^const (?:SLOT|EXTRA|CODES|KIND|TYPES) = \{(.*)\};$/gm)) for (const v of m[1].matchAll(/: "([^"]+)"/g)) if (!/^(prefijo|sufijo)$/.test(v[1])) keys.add(v[1]);
+    for (const m of code.matchAll(/^const PROPS = \{\n([\s\S]*?)\n\};/gm)) for (const v of m[1].matchAll(/: "([^"]+)"/g)) keys.add(v[1]);
     for (const m of code.matchAll(/^const EXAMPLES = \[\n([\s\S]*?)\n\];/gm)) for (const v of m[1].matchAll(/\["([^"]+)"/g)) keys.add(v[1]);
   }
   for (const f of ["library.rs", "engine.rs"]) for (const m of read(`../src-tauri/src/${f}`).matchAll(/(?:Err\(|\|_\| )"([^"]+)"/g)) if (m[1] !== "EXISTS") keys.add(m[1]);
